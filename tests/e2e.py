@@ -14,7 +14,8 @@ if len(sys.argv) > 1:  # child: a window that writes down its text and key press
 
     def activate(app):
         window = Gtk.ApplicationWindow(application=app, default_width=700, default_height=300)
-        view, keys = Gtk.TextView(), []
+        secret = app_id.endswith("Password")
+        view, keys = Gtk.PasswordEntry() if secret else Gtk.TextView(), []
         window.set_child(view)
         mask = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
         controller = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
@@ -23,8 +24,8 @@ if len(sys.argv) > 1:  # child: a window that writes down its text and key press
         view.add_controller(controller)
 
         def dump():
-            buffer = view.get_buffer()
-            text = buffer.get_text(*buffer.get_bounds(), False)
+            buffer = None if secret else view.get_buffer()
+            text = view.get_text() if secret else buffer.get_text(*buffer.get_bounds(), False)
             with open(out + ".new", "w") as f:
                 json.dump({"text": text, "keys": keys}, f)
             os.replace(out + ".new", out)
@@ -96,6 +97,30 @@ def shortcut(hold=0.0):
     key("super", False)
 
 
+def mic():
+    """Centre of the microphone button, or None while it is hidden."""
+    return json.loads(json.loads(js(
+        "(() => { const a = Main.extensionManager.lookup('voicely@anasnew99.github.io')"
+        ".stateObj._mic?.actor; if (!a?.visible) return 'null';"
+        "const [x, y] = a.get_transformed_position();"
+        "return JSON.stringify([x + a.width / 2, y + a.height / 2]); })()")))
+
+
+def click(target):
+    for _ in range(80):  # relative, because absolute motion needs a screen cast
+        x, y, _mask = json.loads(js("global.get_pointer()"))
+        dx, dy = target[0] - x, target[1] - y
+        if abs(dx) < 3 and abs(dy) < 3:
+            break
+        call(REMOTE, session, REMOTE + ".Session", "NotifyPointerMotionRelative",
+             GLib.Variant("(dd)", (dx / 2, dy / 2)))
+        pump(0.02)
+    for down in (True, False):
+        call(REMOTE, session, REMOTE + ".Session", "NotifyPointerButton",
+             GLib.Variant("(ib)", (0x110, down)))
+        pump(0.05)
+
+
 def clipboard():
     js("globalThis._c = null; imports.gi.St.Clipboard.get_default()"
        ".get_text(1, (c, text) => { globalThis._c = text; })")
@@ -135,6 +160,13 @@ js("Main.overview.hide()")
 pump(1)
 
 window, seen = open_window("org.test.Editor")
+check("a focused text field gets a microphone button", mic())
+settings = "Main.extensionManager.lookup('voicely@anasnew99.github.io').stateObj._settings"
+js(settings + ".set_boolean('mic-button', false)")
+check("the button can be turned off", mic() is None, mic())
+js(settings + ".set_boolean('mic-button', true)")
+pump(0.6)
+check("and back on", mic())
 js("imports.gi.St.Clipboard.get_default().set_text(1, 'copied earlier')")
 dictate(hold=4)
 print("    heard:", seen()["text"])
@@ -144,6 +176,26 @@ check("clipboard is put back", clipboard() == "copied earlier", clipboard())
 before = seen()["text"]
 dictate()
 check("tap, then tap again types the text", len(seen()["text"]) > len(before), states)
+
+pump(2.2)
+check("the microphone button returns after a pause", mic())
+before = seen()["text"]
+states.clear()
+if spot := mic():
+    click(spot)
+    pump(3.5)
+    check("the button stays while listening", mic() == spot, mic())
+    check("clicking it keeps the text field focused",
+          "org.test.Editor" in js("global.display.focus_window?.get_wm_class()"))
+    click(spot)
+    wait("the dictation to finish", lambda: states and states[-1][0] in ("idle", "error"), 40)
+    pump(1.2)
+check("clicking the button dictates", len(seen()["text"]) > len(before), states)
+pump(2.2)
+key("z", True)
+key("z", False)
+pump(0.4)
+check("the button hides while typing", mic() is None, mic())
 
 before = seen()["text"]
 states.clear()
@@ -160,7 +212,15 @@ check("Esc works normally afterwards", seen()["keys"][-1] == "Escape", seen()["k
 window.kill()
 pump(0.5)
 
+window, seen = open_window("org.test.Password")
+pump(0.5)
+check("a password field gets no button", mic() is None, mic())
+window.kill()
+pump(0.5)
+
 window, seen = open_window("org.test.Terminal")
+pump(0.5)
+check("a terminal gets no button", mic() is None, mic())
 dictate()
 check("terminals get Ctrl+Shift+V", seen()["keys"][-1].lower() == "<shift><control>v", seen()["keys"])
 window.kill()

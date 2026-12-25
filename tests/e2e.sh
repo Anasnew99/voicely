@@ -26,7 +26,7 @@ unset WAYLAND_DISPLAY DISPLAY DBUS_SESSION_BUS_ADDRESS
 mkdir -p "$WORK/config/voicely" && echo 'polish = "off"' > "$WORK/config/voicely/config.toml"
 
 status=0
-timeout 90 dbus-run-session -- bash -c '
+timeout 110 dbus-run-session -- bash -c '
   # A private stand-in for the system bus keeps the test shell off the real one.
   export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS
   gsettings set org.gnome.shell enabled-extensions "[\"voicely@anasnew99.github.io\"]"

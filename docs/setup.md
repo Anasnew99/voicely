@@ -6,8 +6,9 @@
 4. [Turn on Claude cleanup](#4-turn-on-claude-cleanup)
 5. [Settings](#5-settings)
 6. [Change the shortcut](#6-change-the-shortcut)
-7. [Fix problems](#7-fix-problems)
-8. [Update or uninstall](#8-update-or-uninstall)
+7. [Turn the microphone button off](#7-turn-the-microphone-button-off)
+8. [Fix problems](#8-fix-problems)
+9. [Update or uninstall](#9-update-or-uninstall)
 
 ## 1. Check your system
 
@@ -132,11 +133,22 @@ The shortcut must include Super, Ctrl, Alt or Shift for hold-to-talk to work. Fo
 gsettings --schemadir ~/.local/share/gnome-shell/extensions/voicely@anasnew99.github.io/schemas set org.gnome.shell.extensions.voicely dictate "['<Super>x']"
 ```
 
-## 7. Fix problems
+## 7. Turn the microphone button off
+
+A small microphone button appears beside the cursor when you click into a text field. To hide it for good:
+
+```bash
+gsettings --schemadir ~/.local/share/gnome-shell/extensions/voicely@anasnew99.github.io/schemas set org.gnome.shell.extensions.voicely mic-button false
+```
+
+Use `true` to bring it back. Both take effect at once.
+
+## 8. Fix problems
 
 | Problem | What to try |
 |---|---|
 | Nothing happens on Super+Z | Log out and back in. Then run `gnome-extensions info voicely@anasnew99.github.io`; it should say `ACTIVE`. If not, run `gnome-extensions enable voicely@anasnew99.github.io`. |
+| No microphone button in an app | Some apps don't tell GNOME where their cursor is. Super+Z still works there. Password fields and terminals never get the button. |
 | "No sound from the microphone" | The microphone is muted or the wrong one is selected. See [step 3](#3-choose-your-microphone). |
 | "Didn't catch any words" | Speak closer to the microphone and check its input level. |
 | "Typed without polish" | The message says why, such as a rejected key or no connection. |
@@ -150,7 +162,7 @@ For more detail, read the log:
 journalctl --user -u voicely -e
 ```
 
-## 8. Update or uninstall
+## 9. Update or uninstall
 
 To update, run these in the `voicely` folder, then log out and back in:
 

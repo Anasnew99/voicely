@@ -10,3 +10,13 @@
 .voicely-label { color: #f4f4f5; font-size: 11pt; }
 .voicely-pill.busy .voicely-bar { background-color: #a1a1aa; }
 .voicely-pill.problem .voicely-bar { background-color: #f87171; }
+
+.voicely-mic {
+  border-radius: 999px;
+  padding: 0;
+  color: #f4f4f5;
+  background-color: rgba(24, 24, 27, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.voicely-mic:hover { background-color: #3f3f46; }
+.voicely-mic.on { background-color: #e8825a; color: #18181b; }
