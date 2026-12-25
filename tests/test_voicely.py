@@ -121,6 +121,25 @@ class ApiTest(unittest.TestCase):
                 self.ask(status, body)
 
 
+class ChooseBackendTest(unittest.TestCase):
+    def choose(self, setting, key, signed_in=True):
+        async def signed():
+            return signed_in
+        with (mock.patch.object(polish, "has_api_credentials", return_value=key),
+              mock.patch.object(polish, "claude_signed_in", signed)):
+            return asyncio.run(polish.choose_backend(Config(polish=setting)))
+
+    def test_claude_code_is_opt_in(self):
+        self.assertEqual(Config().polish, "api")
+        self.assertIsNone(self.choose("api", key=False))
+        self.assertEqual(self.choose("claude-code", key=True), "claude-code")
+
+    def test_other_choices(self):
+        self.assertEqual(self.choose("api", key=True), "api")
+        self.assertIsNone(self.choose("claude-code", key=True, signed_in=False))
+        self.assertIsNone(self.choose("off", key=True))
+
+
 class ClaudeCodeTest(unittest.TestCase):
     """Runs against a stand-in `claude` that replies with a set result."""
 

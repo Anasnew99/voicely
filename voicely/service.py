@@ -144,6 +144,7 @@ class Service(ServiceInterface):
             "busy": bool(self.current),
             "speech_model": self.speech.device or "not loaded",
             "polish": await choose_backend(config) or "off",
+            "polish_setting": config.polish,
             "model": config.model,
             "config_problem": problem,
         })

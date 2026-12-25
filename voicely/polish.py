@@ -108,12 +108,14 @@ async def claude_signed_in():
 
 
 async def choose_backend(config):
-    """Return "api", "claude-code" or None (no polishing)."""
-    if config.polish == "off":
-        return None
-    if config.polish in ("auto", "api") and has_api_credentials():
+    """Return "api", "claude-code" or None (no polishing).
+
+    Claude Code is used only when the settings name it, never as a fallback:
+    it spends the user's plan, so it has to be their choice.
+    """
+    if config.polish == "api" and has_api_credentials():
         return "api"
-    if config.polish in ("auto", "claude-code") and await claude_signed_in():
+    if config.polish == "claude-code" and await claude_signed_in():
         return "claude-code"
     return None
 

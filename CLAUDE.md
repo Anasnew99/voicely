@@ -33,6 +33,7 @@ journalctl --user -u voicely -f
 ## Rules
 
 - Never lose a dictation. If Claude fails, type the raw transcript and say why. If the GPU fails, retry the same audio on the CPU.
+- Never use Claude Code unless the settings say `polish = "claude-code"`. It spends the user's own plan, so don't make it a fallback.
 - Never log or save what the user said, and never save audio.
 - Never listen when the user can't tell: the pill shows whenever the microphone is open, and `disable()` (which runs at screen lock) cancels.
 - Messages in the pill are for users: short, plain, no stack traces.

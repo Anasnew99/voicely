@@ -84,13 +84,17 @@ voicely key
 
 ### With Claude Code
 
-If [Claude Code](https://code.claude.com/docs) is installed and signed in, and there is no API key, Voicely runs your own copy of it for each dictation. This counts toward your plan's usage limits. In our tests, cleaning up a sentence took between 1 and 3 seconds.
+This is off unless you turn it on. Voicely then runs your own copy of [Claude Code](https://code.claude.com/docs) for each dictation, which counts toward your plan's usage limits. In our tests, cleaning up a sentence took between 1 and 3 seconds.
+
+Anthropic's [terms on sign-in and credentials](https://code.claude.com/docs/en/legal-and-compliance) apply. They direct apps made for other people to API keys, so read them before choosing this.
+
+1. Sign in to Claude Code:
 
 ```bash
 claude auth login
 ```
 
-Anthropic's [terms on sign-in and credentials](https://code.claude.com/docs/en/legal-and-compliance) apply. To never use Claude Code, set `polish = "api"`.
+2. Run `voicely config` and set `polish = "claude-code"`.
 
 ### Check it
 
@@ -115,7 +119,7 @@ This opens `~/.config/voicely/config.toml`. Changes apply to your next dictation
 | `microphone` | `""` | A name from `pactl list short sources`. Empty means the system default. |
 | `device` | `"auto"` | `"auto"`, `"gpu"` or `"cpu"` |
 | `idle_unload_minutes` | `10` | When to free the GPU |
-| `polish` | `"auto"` | `"auto"`, `"api"`, `"claude-code"` or `"off"` |
+| `polish` | `"api"` | `"api"`, `"claude-code"` or `"off"` |
 | `model` | `"claude-haiku-5-5"` | The Claude model used for cleanup |
 | `style` | `""` | Extra instructions, such as `"Use British spelling."` |
 | `trailing_space` | `true` | Adds a space after the text |

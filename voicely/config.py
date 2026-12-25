@@ -31,11 +31,11 @@ device = "auto"
 idle_unload_minutes = 10
 
 # How Claude polishes the text:
-#   "auto"         API key if there is one, otherwise your Claude Code sign-in
-#   "api"          API key only
-#   "claude-code"  Claude Code sign-in only
+#   "api"          with your Claude API key; save one with `voicely key`
+#   "claude-code"  with your own Claude Code sign-in; counts toward your plan's limits
 #   "off"          no polishing; nothing leaves this computer
-polish = "auto"
+# With "api" and no key, the text is typed unpolished.
+polish = "api"
 model = "claude-haiku-5-5"
 
 # Extra instructions for Claude, e.g. "Use British spelling."
@@ -53,7 +53,7 @@ class Config:
     microphone: str = ""
     device: str = "auto"
     idle_unload_minutes: float = 10
-    polish: str = "auto"
+    polish: str = "api"
     model: str = "claude-haiku-5-5"
     style: str = ""
     trailing_space: bool = True
@@ -61,7 +61,7 @@ class Config:
 
 CHOICES = {
     "device": ("auto", "gpu", "cpu"),
-    "polish": ("auto", "api", "claude-code", "off"),
+    "polish": ("api", "claude-code", "off"),
 }
 
 

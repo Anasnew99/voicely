@@ -54,8 +54,11 @@ async def _status():
 
 def cmd_status(_):
     s = asyncio.run(_status())
-    how = {"api": "Claude API", "claude-code": "Claude Code sign-in",
-           "off": "off (raw transcript is typed)"}[s["polish"]]
+    how = {"api": "Claude API", "claude-code": "Claude Code sign-in", "off": "off"}[s["polish"]]
+    if s["polish"] == "off":
+        how += {"api": " (no API key; add one with `voicely key`)",
+                "claude-code": " (Claude Code isn't signed in; run `claude auth login`)",
+                "off": ""}[s["polish_setting"]]
     print("Service:       running")
     print(f"Speech model:  {s['speech_model']}")
     print(f"Polishing:     {how}" + (f", {s['model']}" if s["polish"] != "off" else ""))
