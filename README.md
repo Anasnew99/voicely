@@ -51,7 +51,12 @@ The [setup guide](docs/setup.md) covers each step in detail, plus microphones, l
 |---|---|
 | Hold **Super+Z**, speak, let go | Types what you said |
 | Tap **Super+Z**, speak, tap again | The same, hands-free |
+| Click the **microphone button** beside the cursor, speak, click again | The same, with the mouse |
 | **Esc** while it is listening or working | Discards the dictation |
+
+The microphone button appears when you click into a text field, and hides while you type. Password fields and terminals don't get one. You can [turn it off](docs/setup.md#7-turn-the-microphone-button-off).
+
+![The microphone button beside the text cursor](docs/mic-button.png)
 
 | Command | What it does |
 |---|---|
@@ -75,6 +80,7 @@ Whisper uses about 1 GB of GPU memory while loaded and gives it back after 10 id
 
 - The microphone is only open while you dictate. Audio is never saved or sent anywhere.
 - With cleanup on, Claude receives the transcript, the name of the app you are typing in, and your vocabulary and style settings. Set `polish = "off"` to keep everything on your computer.
+- The microphone button uses what apps already tell GNOME: that a text field is focused, its type, and where the cursor is. It doesn't read your text.
 - Logs hold timings and errors, not what you said.
 - To paste, Voicely puts the text on your clipboard for a moment. A clipboard history extension may keep a copy.
 

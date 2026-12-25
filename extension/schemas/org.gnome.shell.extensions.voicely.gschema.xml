@@ -9,5 +9,9 @@
       <default>['Escape']</default>
       <summary>Discard the current dictation (active only during one)</summary>
     </key>
+    <key name="mic-button" type="b">
+      <default>true</default>
+      <summary>Show a microphone button beside the cursor in text fields</summary>
+    </key>
   </schema>
 </schemalist>

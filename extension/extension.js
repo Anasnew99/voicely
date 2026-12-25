@@ -10,6 +10,8 @@ import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {MicButton} from './micButton.js';
+
 const BUS_NAME = 'io.github.anasnew99.Voicely';
 const PATH = '/io/github/anasnew99/Voicely';
 
@@ -25,11 +27,16 @@ const MODIFIERS =
     Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK |
     Clutter.ModifierType.SHIFT_MASK;
 
-// Terminals paste with Ctrl+Shift+V.
+// Terminals paste with Ctrl+Shift+V, and get no microphone button.
 const TERMINALS = ['terminal', 'ptyxis', 'kgx', 'gnome.console', 'konsole', 'kitty',
     'alacritty', 'wezterm', 'ghostty', 'tilix', 'terminator', 'xterm', 'foot'];
 
 const LABELS = {listening: 'Listening', transcribing: 'Transcribing', polishing: 'Polishing'};
+
+function isTerminal(window) {
+    const wmClass = (window.get_wm_class() ?? '').toLowerCase();
+    return TERMINALS.some(t => wmClass.includes(t));
+}
 
 export default class VoicelyExtension extends Extension {
     enable() {
@@ -40,6 +47,13 @@ export default class VoicelyExtension extends Extension {
         this._keyboard = Clutter.get_default_backend().get_default_seat()
             .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         this._buildPill();
+        this._mic = new MicButton({
+            isAllowed: window => !isTerminal(window),
+            onClick: () => this._onMicClicked(),
+        });
+        const updateMic = () => this._mic.setEnabled(this._settings.get_boolean('mic-button'));
+        this._settings.connectObject('changed::mic-button', updateMic, this);
+        updateMic();
         this._subscription = Gio.DBus.session.signal_subscribe(
             BUS_NAME, BUS_NAME, null, PATH, null, Gio.DBusSignalFlags.NONE,
             (_bus, _sender, _path, _iface, name, args) => this._onSignal(name, args.deepUnpack()));
@@ -63,10 +77,23 @@ export default class VoicelyExtension extends Extension {
             GLib.source_remove(id);
         this._timers.clear();
         this._restoreClipboard = null;
+        this._settings.disconnectObject(this);
+        this._mic.destroy();
+        this._mic = null;
         Gio.DBus.session.signal_unsubscribe(this._subscription);
         Gio.bus_unwatch_name(this._watch);
         this._pill.destroy();
         this._pill = this._bars = this._label = this._keyboard = this._settings = null;
+    }
+
+    // --- microphone button ----------------------------------------------
+
+    _onMicClicked() {
+        if (this._state === 'listening') {
+            this._call('Stop');
+        } else if (this._start()) {
+            this._label.text = 'Listening · click the microphone to finish';
+        }
     }
 
     // --- hotkey ---------------------------------------------------------
@@ -76,14 +103,8 @@ export default class VoicelyExtension extends Extension {
             this._call('Stop');
             return;
         }
-        if (this._state !== 'idle' && this._state !== 'error')
+        if (!this._start())
             return;
-
-        const window = global.display.focus_window;
-        const app = window
-            ? Shell.WindowTracker.get_default().get_window_app(window)?.get_name() ?? '' : '';
-        this._setState('listening');
-        this._call('Start', new GLib.Variant('(s)', [app]));
 
         const pressed = GLib.get_monotonic_time();
         this._every(20, () => {
@@ -98,6 +119,17 @@ export default class VoicelyExtension extends Extension {
                 this._label.text = 'Listening · press again to finish';
             return false;
         });
+    }
+
+    _start() {
+        if (this._state !== 'idle' && this._state !== 'error')
+            return false;
+        const window = global.display.focus_window;
+        const app = window
+            ? Shell.WindowTracker.get_default().get_window_app(window)?.get_name() ?? '' : '';
+        this._setState('listening');
+        this._call('Start', new GLib.Variant('(s)', [app]));
+        return true;
     }
 
     _modifiersHeld() {
@@ -147,6 +179,11 @@ export default class VoicelyExtension extends Extension {
         const changed = state !== this._state;
         this._state = state;
         this._bindCancel(state in LABELS);
+        if (changed) {
+            this._mic.setListening(state === 'listening');
+            if (state === 'idle')
+                this._mic.offer();
+        }
 
         if (state === 'idle') {
             this._pill.hide();
@@ -241,9 +278,8 @@ export default class VoicelyExtension extends Extension {
     }
 
     _paste(window) {
-        const wmClass = (window.get_wm_class() ?? '').toLowerCase();
         const keys = [Clutter.KEY_Control_L];
-        if (TERMINALS.some(t => wmClass.includes(t)))
+        if (isTerminal(window))
             keys.push(Clutter.KEY_Shift_L);
         keys.push(Clutter.KEY_v);
         const send = (key, state) =>
