@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.voicely" path="/org/gnome/shell/extensions/voicely/">
+    <key name="dictate" type="as">
+      <default>['&lt;Super&gt;z']</default>
+      <summary>Hold to dictate, or tap to start and tap again to finish</summary>
+    </key>
+    <key name="cancel" type="as">
+      <default>['Escape']</default>
+      <summary>Discard the current dictation (active only during one)</summary>
+    </key>
+  </schema>
+</schemalist>

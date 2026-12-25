@@ -1,0 +1,8 @@
+{
+  "uuid": "voicely@anasnew99.github.io",
+  "name": "Voicely",
+  "description": "Hold a key, speak, and polished text appears where your cursor is.",
+  "shell-version": ["48", "49", "50"],
+  "settings-schema": "org.gnome.shell.extensions.voicely",
+  "version-name": "1.0"
+}

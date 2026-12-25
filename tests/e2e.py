@@ -1,0 +1,180 @@
+"""Driver for e2e.sh. Runs inside the test session with the system Python."""
+import json
+import os
+import subprocess
+import sys
+import time
+
+import gi
+
+if len(sys.argv) > 1:  # child: a window that writes down its text and key presses
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gdk, GLib, Gtk
+    app_id, out = sys.argv[1:]
+
+    def activate(app):
+        window = Gtk.ApplicationWindow(application=app, default_width=700, default_height=300)
+        view, keys = Gtk.TextView(), []
+        window.set_child(view)
+        mask = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
+        controller = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        controller.connect("key-pressed", lambda _c, key, _code, state: keys.append(
+            Gtk.accelerator_name(key, state & mask)))
+        view.add_controller(controller)
+
+        def dump():
+            buffer = view.get_buffer()
+            text = buffer.get_text(*buffer.get_bounds(), False)
+            with open(out + ".new", "w") as f:
+                json.dump({"text": text, "keys": keys}, f)
+            os.replace(out + ".new", out)
+            return True
+        GLib.timeout_add(100, dump)
+        window.present()
+
+    application = Gtk.Application(application_id=app_id)
+    application.connect("activate", activate)
+    sys.exit(application.run([]))
+
+from gi.repository import Gio, GLib  # noqa: E402
+
+WORK = os.environ["WORK"]
+SERVICE = ("io.github.anasnew99.Voicely", "/io/github/anasnew99/Voicely", "io.github.anasnew99.Voicely")
+REMOTE = "org.gnome.Mutter.RemoteDesktop"
+KEYS = {"super": 125, "z": 44, "esc": 1}
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+states, failures = [], []
+
+
+def call(name, path, interface, method, args=None):
+    return bus.call_sync(name, path, interface, method, args, None, 0, 10000, None).unpack()
+
+
+def pump(seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        while GLib.MainContext.default().iteration(False):
+            pass
+        time.sleep(0.02)
+
+
+def wait(what, condition, seconds=20):
+    end = time.time() + seconds
+    while time.time() < end:
+        pump(0.05)
+        try:
+            if result := condition():
+                return result
+        except (GLib.Error, OSError, ValueError):
+            pass
+    sys.exit(f"Timed out waiting for {what}; states: {states}")
+
+
+def check(what, ok, detail=""):
+    print("ok  " if ok else "FAIL", what, "" if ok else detail)
+    if not ok:
+        failures.append(what)
+
+
+def js(code):
+    return call("org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "Eval",
+                GLib.Variant("(s)", (code,)))[1]
+
+
+def key(name, down):
+    call(REMOTE, session, REMOTE + ".Session", "NotifyKeyboardKeycode",
+         GLib.Variant("(ub)", (KEYS[name], down)))
+
+
+def shortcut(hold=0.0):
+    key("super", True)
+    pump(0.05)
+    key("z", True)
+    pump(0.05)
+    key("z", False)
+    pump(hold)
+    key("super", False)
+
+
+def clipboard():
+    js("globalThis._c = null; imports.gi.St.Clipboard.get_default()"
+       ".get_text(1, (c, text) => { globalThis._c = text; })")
+    pump(0.3)
+    return json.loads(js("globalThis._c"))
+
+
+def open_window(app_id):
+    out = f"{WORK}/{app_id}.json"
+    process = subprocess.Popen([sys.executable, __file__, app_id, out])
+    wait(app_id, lambda: app_id in js("global.display.focus_window?.get_wm_class()"))
+    pump(0.5)
+    return process, lambda: json.load(open(out))
+
+
+def dictate(hold=None):
+    states.clear()
+    if hold:
+        shortcut(hold)
+    else:
+        shortcut()
+        pump(3.5)
+        shortcut()
+    wait("the dictation to finish", lambda: states and states[-1][0] in ("idle", "error"), 40)
+    pump(1.2)
+
+
+wait("the shell", lambda: call(REMOTE, "/org/gnome/Mutter/RemoteDesktop",
+                               "org.freedesktop.DBus.Peer", "Ping") == (), 30)
+bus.signal_subscribe(SERVICE[0], None, "State", None, None, 0,
+                     lambda *a: states.append(a[5].unpack()))
+session, = call(REMOTE, "/org/gnome/Mutter/RemoteDesktop", REMOTE, "CreateSession")
+call(REMOTE, session, REMOTE + ".Session", "Start")
+wait("the extension", lambda: js("Main.extensionManager.lookup('voicely@anasnew99.github.io')?.state") == "1")
+wait("the service", lambda: call(*SERVICE, "Status"))
+js("Main.overview.hide()")
+pump(1)
+
+window, seen = open_window("org.test.Editor")
+js("imports.gi.St.Clipboard.get_default().set_text(1, 'copied earlier')")
+dictate(hold=4)
+print("    heard:", seen()["text"])
+check("hold and release types the text", seen()["text"].strip() and states[-1][0] == "idle", states)
+check("clipboard is put back", clipboard() == "copied earlier", clipboard())
+
+before = seen()["text"]
+dictate()
+check("tap, then tap again types the text", len(seen()["text"]) > len(before), states)
+
+before = seen()["text"]
+states.clear()
+shortcut()
+pump(1)
+key("esc", True)
+key("esc", False)
+pump(1.5)
+check("Esc discards the dictation", states[-1][0] == "idle" and seen()["text"] == before, states)
+key("esc", True)
+key("esc", False)
+pump(0.4)
+check("Esc works normally afterwards", seen()["keys"][-1] == "Escape", seen()["keys"])
+window.kill()
+pump(0.5)
+
+window, seen = open_window("org.test.Terminal")
+dictate()
+check("terminals get Ctrl+Shift+V", seen()["keys"][-1].lower() == "<shift><control>v", seen()["keys"])
+window.kill()
+pump(0.5)
+
+dictate()
+check("with no window, the text is left on the clipboard",
+      states and clipboard() != "copied earlier", clipboard())
+
+states.clear()
+shortcut()
+pump(1)
+js("Main.extensionManager.disableExtension('voicely@anasnew99.github.io')")
+pump(1)
+check("locking the screen stops listening",
+      states[-1][0] == "idle" and not json.loads(call(*SERVICE, "Status")[0])["busy"], states)
+sys.exit(1 if failures else 0)

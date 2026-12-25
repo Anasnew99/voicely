@@ -1,0 +1,201 @@
+"""Run: PYTHONPATH=. ~/.local/share/voicely/venv/bin/python -m unittest discover tests"""
+import asyncio
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest import mock
+
+from voicely import config as settings, polish, recorder
+from voicely.config import Config
+
+
+class ConfigTest(unittest.TestCase):
+    def load(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "config.toml"
+            path.write_text(text)
+            return settings.load(path)
+
+    def test_shipped_file_matches_defaults(self):
+        self.assertEqual(self.load(settings.DEFAULT_TOML), (Config(), None))
+
+    def test_missing_file(self):
+        self.assertEqual(settings.load(Path("/nonexistent")), (Config(), None))
+
+    def test_bad_values_fall_back(self):
+        for text in ('device = "tpu"', 'languages = "en"', "languages = [1]",
+                     "trailing_space = 1", "idle_unload_minutes = true"):
+            config, problem = self.load(text)
+            self.assertEqual(config, Config(), text)
+            self.assertIn("invalid value", problem)
+
+    def test_broken_file(self):
+        config, problem = self.load("languages = [")
+        self.assertEqual(config, Config())
+        self.assertTrue(problem)
+
+
+class AcceptTest(unittest.TestCase):
+    def test_accept(self):
+        self.assertEqual(polish.accept("um hello", " Hello. "), "Hello.")
+        for bad in ("", "x" * 300):
+            with self.assertRaises(polish.PolishError):
+                polish.accept("um hello", bad)
+
+
+class FakeClaude(BaseHTTPRequestHandler):
+    status, body, seen = 200, {}, []
+
+    def do_GET(self):
+        self.send_error(404)
+
+    def do_POST(self):
+        self.seen.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
+        data = json.dumps(self.body).encode()
+        self.send_response(self.status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_):
+        pass
+
+
+def reply(text, stop="end_turn"):
+    return {"id": "msg_1", "type": "message", "role": "assistant", "model": "m",
+            "content": [{"type": "text", "text": text}], "stop_reason": stop,
+            "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+
+
+class ApiTest(unittest.TestCase):
+    def setUp(self):
+        self.server = HTTPServer(("127.0.0.1", 0), FakeClaude)
+        self.server.handle_error = lambda *_: None  # clients hang up early by design
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        FakeClaude.seen = []
+        self.env = mock.patch.dict(os.environ, {
+            "ANTHROPIC_API_KEY": "test",
+            "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{self.server.server_port}"})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.server.shutdown()
+        self.server.server_close()
+
+    def ask(self, status, body, model="claude-haiku-5-5"):
+        FakeClaude.status, FakeClaude.body = status, body
+
+        async def go():
+            polisher = polish.ApiPolisher(Config(model=model, vocabulary=["Priya"]))
+            try:
+                return await polisher.polish("um hi priya", "Slack")
+            finally:
+                await polisher.close()
+        return asyncio.run(go())
+
+    def test_success(self):
+        self.assertEqual(self.ask(200, reply("Hi Priya.")), "Hi Priya.")
+        sent = FakeClaude.seen[0]
+        self.assertEqual(sent["thinking"], {"type": "disabled"})
+        self.assertIn("um hi priya", sent["messages"][0]["content"])
+        self.assertIn("Slack", sent["messages"][0]["content"])
+
+    def test_thinking_only_disabled_where_allowed(self):
+        self.ask(200, reply("Hi."), "claude-sonnet-5-6")
+        self.assertNotIn("thinking", FakeClaude.seen[0])
+
+    def test_failures_become_messages(self):
+        error = {"type": "error", "error": {"type": "x", "message": "credit balance is too low"}}
+        for status, body, text in [
+            (401, error, "rejected"), (400, error, "credits"), (404, error, "not found"),
+            (200, reply("", "refusal"), "refusal"), (200, reply("Hi", "max_tokens"), "max_tokens"),
+        ]:
+            with self.assertRaisesRegex(polish.PolishError, text):
+                self.ask(status, body)
+
+
+class ClaudeCodeTest(unittest.TestCase):
+    """Runs against a stand-in `claude` that replies with a set result."""
+
+    def ask(self, result):
+        script = f"""#!{sys.executable}
+import json, os, sys
+if sys.argv[1:3] == ["auth", "status"]:
+    print(json.dumps({{"loggedIn": True}})); sys.exit(1)
+assert "ANTHROPIC_API_KEY" not in os.environ
+sent = json.loads(sys.stdin.readline())["message"]["content"]
+assert "um hi priya" in sent
+print(json.dumps({{"type": "system"}}))
+print(json.dumps({result!r}))
+"""
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d) / "claude"
+            fake.write_text(script)
+            fake.chmod(0o755)
+
+            async def go():
+                self.assertTrue(await polish.claude_signed_in())
+                polisher = polish.ClaudeCodePolisher(Config())
+                try:
+                    return await polisher.polish("um hi priya", "")
+                finally:
+                    await polisher.close()
+            with (mock.patch.object(polish, "claude_binary", return_value=str(fake)),
+                  mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "unused"})):
+                return asyncio.run(go())
+
+    def test_success(self):
+        self.assertEqual(self.ask({"type": "result", "is_error": False, "result": "Hi Priya."}),
+                         "Hi Priya.")
+
+    def test_failures(self):
+        with self.assertRaisesRegex(polish.PolishError, "couldn't polish"):
+            self.ask({"type": "result", "is_error": True, "result": "Not logged in"})
+        with self.assertRaisesRegex(polish.PolishError, "stopped"):
+            self.ask({"type": "other"})
+
+
+class RecorderTest(unittest.TestCase):
+    def record(self, script, seconds=0.3):
+        ended = []
+
+        async def go():
+            r = recorder.Recorder(lambda _: None, lambda: ended.append(1))
+            await r.start("")
+            await asyncio.sleep(seconds)
+            return r, await r.stop(tail=0)
+        command = json.dumps([sys.executable, "-c", script])
+        with mock.patch.dict(os.environ, {"VOICELY_RECORD_COMMAND": command}):
+            return *asyncio.run(go()), ended
+
+    def test_records_until_stopped(self):
+        r, pcm, ended = self.record(
+            "import sys,time\nsys.stdout.buffer.write(b'\\0\\x40'*8000);sys.stdout.flush();time.sleep(9)", 1)
+        self.assertEqual((len(pcm), ended), (16000, []))
+        self.assertGreater(r.peak, 0.9)
+
+    def test_silence_has_no_peak(self):
+        r, _, _ = self.record("import sys;sys.stdout.buffer.write(bytes(9000))", 1)
+        self.assertEqual(r.peak, 0)
+
+    def test_stops_cleanly_at_the_limit(self):
+        with mock.patch.object(recorder, "MAX_BYTES", 32000):
+            _, pcm, ended = self.record(
+                "import sys\nwhile True: sys.stdout.buffer.write(b'\\1\\1'*8000)", 1)
+        self.assertTrue(ended)
+        self.assertLess(len(pcm), 32000 + recorder.CHUNK + 1)
+
+    def test_failure_is_reported(self):
+        with self.assertRaisesRegex(recorder.RecorderError, "No such device"):
+            self.record("import sys;sys.exit('No such device')", 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
