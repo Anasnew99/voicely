@@ -23,7 +23,12 @@ export VOICELY_RECORD_COMMAND="[\"ffmpeg\",\"-v\",\"error\",\"-re\",\"-i\",\"$WO
 export XDG_DATA_HOME="$WORK/data" XDG_CONFIG_HOME="$WORK/config" XDG_CACHE_HOME="$WORK/cache" XDG_RUNTIME_DIR="$WORK/run"
 export PYTHONDONTWRITEBYTECODE=1
 unset WAYLAND_DISPLAY DISPLAY DBUS_SESSION_BUS_ADDRESS
-mkdir -p "$WORK/config/voicely" && echo 'polish = "off"' > "$WORK/config/voicely/config.toml"
+mkdir -p "$WORK/config/voicely" 
+# Clean up with the local model if it is installed; Claude is never called.
+polish=off
+[ ! -x "$INSTALLED/llama.cpp/llama-server" ] || polish=local
+echo "polish = \"$polish\"" > "$WORK/config/voicely/config.toml"
+echo "    cleanup: $polish"
 
 status=0
 timeout 110 dbus-run-session -- bash -c '

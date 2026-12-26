@@ -5,7 +5,7 @@ GPU failure cannot take the service down.
 
 Request:  one JSON line {"bytes": n, "languages": [...], "vocabulary": [...]},
           then n bytes of 16 kHz mono s16le audio.
-Response: one JSON line {"text": ...} or {"error": ...}.
+Response: one JSON line {"text": ..., "language": ...} or {"error": ...}.
 """
 import json
 import os
@@ -50,7 +50,7 @@ def main():
             if len(languages) > 1:
                 _, _, ranked = model.detect_language(audio, vad_filter=True)
                 language = next((l for l, _ in ranked if l in languages), languages[0])
-            segments, _ = model.transcribe(
+            segments, info = model.transcribe(
                 audio,
                 language=language,
                 beam_size=5 if device == "cuda" else 1,
@@ -59,7 +59,7 @@ def main():
                 condition_on_previous_text=False,
                 hotwords=", ".join(request["vocabulary"]) or None,
             )
-            reply(text="".join(s.text for s in segments).strip())
+            reply(text="".join(s.text for s in segments).strip(), language=info.language)
         except Exception as e:
             reply(error=f"{type(e).__name__}: {e}")
     return 0

@@ -1,7 +1,7 @@
-"""Claude turns the raw transcript into clean text.
+"""Turns the raw transcript into clean text, with Claude or a local model.
 
-If Claude can't be reached for any reason, the raw transcript is used: a
-dictation is never lost to a network problem.
+If that fails for any reason, the raw transcript is used: a dictation is never
+lost to a network problem. The local model is in local.py.
 """
 import asyncio
 import json
@@ -54,7 +54,7 @@ def build_message(raw, config, app):
 def accept(raw, text):
     """Reject replies that can't be a cleaned-up version of the transcript."""
     text = text.strip()
-    if not text or len(text) > len(raw) * 2 + 200:
+    if not text or len(text) > len(raw) * 2 + 40:
         raise PolishError("Claude's reply looked wrong")
     return text
 
@@ -108,16 +108,27 @@ async def claude_signed_in():
 
 
 async def choose_backend(config):
-    """Return "api", "claude-code" or None (no polishing).
+    """Return (backend, reason): a backend name, or None and why there is none.
 
-    Claude Code is used only when the settings name it, never as a fallback:
-    it spends the user's plan, so it has to be their choice.
+    Only the backend named in the settings is ever used. Falling back to another
+    could send text off this computer, or spend the user's plan, unasked.
     """
-    if config.polish == "api" and has_api_credentials():
-        return "api"
-    if config.polish == "claude-code" and await claude_signed_in():
-        return "claude-code"
-    return None
+    if config.polish == "local":
+        from . import local
+        if config.languages and "en" not in config.languages:
+            return None, "the local model only knows English"
+        if not local.installed():
+            return None, "the local model is missing; run ./install.sh --polish local"
+        return "local", ""
+    if config.polish == "api":
+        if has_api_credentials():
+            return "api", ""
+        return None, "no API key; add one with `voicely key`"
+    if config.polish == "claude-code":
+        if await claude_signed_in():
+            return "claude-code", ""
+        return None, "Claude Code isn't signed in; run `claude auth login`"
+    return None, ""
 
 
 class ApiPolisher:
@@ -233,5 +244,8 @@ class ClaudeCodePolisher:
         self._dir.cleanup()
 
 
-def make_polisher(backend, config):
+def make_polisher(backend, config, local_model):
+    if backend == "local":
+        from .local import LocalPolisher
+        return LocalPolisher(local_model)
     return {"api": ApiPolisher, "claude-code": ClaudeCodePolisher}[backend](config)

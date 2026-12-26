@@ -2,6 +2,7 @@ anthropic==2.25.0
 ctranslate2==4.9.4
 dbus-fast==5.2.0
 faster-whisper==1.2.1
+httpx2==2.18.2
 huggingface-hub==2.8.0
 numpy==2.5.5
 nvidia-cublas-cu12==12.9.3.13

@@ -10,6 +10,7 @@ from dbus_fast.aio import MessageBus
 from dbus_fast.service import ServiceInterface, method, signal
 
 from . import config as settings
+from .local import LocalModel
 from .polish import PolishError, choose_backend, make_polisher
 from .recorder import RATE, Recorder, RecorderError
 from .speech import Speech, SpeechError
@@ -27,6 +28,7 @@ class Dictation:
         self.config, self.problem = settings.load()
         self.recorder = Recorder(service.Level, self._ended)
         self.setup = self.finishing = None
+        self.english_only = False
 
     def _ended(self):
         self.service.finish(self)
@@ -39,8 +41,10 @@ class Dictation:
     async def _prepare(self):
         load = asyncio.create_task(self.service.speech.preload(self.config))
         try:
-            backend = await choose_backend(self.config)
-            polisher = make_polisher(backend, self.config) if backend else None
+            backend, _ = await choose_backend(self.config)
+            polisher = (make_polisher(backend, self.config, self.service.local_model)
+                        if backend else None)
+            self.english_only = backend == "local"
         finally:
             await asyncio.gather(load, return_exceptions=True)  # transcribe() reports it
         return polisher
@@ -56,18 +60,20 @@ class Dictation:
             if len(pcm) < RATE * 2 * 0.3:
                 return "", "Too short"
             self.service.State("transcribing", "")
-            raw = await self.service.speech.transcribe(pcm, self.config)
+            raw, language = await self.service.speech.transcribe(pcm, self.config)
             heard = time.monotonic()
             if not raw:
                 return "", "Didn't catch any words"
             polisher = await self.setup
             text, notice = raw, self.problem or ""
-            if polisher:
+            if polisher and not (self.english_only and language != "en"):
                 self.service.State("polishing", "")
                 try:
                     text = await polisher.polish(raw, self.app)
                 except PolishError as e:
                     notice = f"{e}. Typed without polish"
+            if not text:
+                return "", "Didn't catch any words"
             log.info("%.1fs of audio: speech %.2fs (%s), polish %.2fs",
                      len(pcm) / RATE / 2, heard - began, self.service.speech.device,
                      time.monotonic() - heard)
@@ -99,6 +105,8 @@ class Service(ServiceInterface):
     def __init__(self):
         super().__init__(BUS_NAME)
         self.speech = Speech()
+        self.local_model = LocalModel()
+        self._idle = None
         self.current = None
         self._tasks = set()
 
@@ -113,7 +121,7 @@ class Service(ServiceInterface):
         if self.current:
             return False
         self.current = dictation = Dictation(self, app)
-        self.speech.keep_loaded()
+        self._keep_loaded()
         try:
             await dictation.begin()
         except RecorderError as e:
@@ -140,11 +148,12 @@ class Service(ServiceInterface):
     @method()
     async def Status(self) -> "s":
         config, problem = settings.load()
+        backend, reason = await choose_backend(config)
         return json.dumps({
             "busy": bool(self.current),
             "speech_model": self.speech.device or "not loaded",
-            "polish": await choose_backend(config) or "off",
-            "polish_setting": config.polish,
+            "polish": backend or "off",
+            "polish_off_because": reason,
             "model": config.model,
             "config_problem": problem,
         })
@@ -187,7 +196,18 @@ class Service(ServiceInterface):
 
     def _rest(self, dictation):
         if not self.current:
-            self.speech.unload_after(dictation.config.idle_unload_minutes)
+            self._keep_loaded()
+            self._idle = asyncio.get_running_loop().call_later(
+                dictation.config.idle_unload_minutes * 60, lambda: self.spawn(self.unload()))
+
+    def _keep_loaded(self):
+        if self._idle:
+            self._idle.cancel()
+            self._idle = None
+
+    async def unload(self):
+        self._keep_loaded()
+        await asyncio.gather(self.speech.unload(), self.local_model.unload())
 
 
 async def run():
@@ -204,7 +224,7 @@ async def run():
                        return_when=asyncio.FIRST_COMPLETED)
     if service.current:
         await service.current.cancel()
-    await service.speech.unload()
+    await service.unload()
 
 
 def main():
