@@ -1,6 +1,6 @@
 # Voicely
 
-Hold-to-talk dictation for GNOME on Wayland. Whisper runs locally; Claude optionally cleans up the transcript.
+Hold-to-talk dictation for GNOME on Wayland. Whisper runs locally. S1-mini, also local, cleans up the transcript by default; Claude is the choice for languages other than English.
 
 ## How it fits together
 
@@ -9,7 +9,8 @@ Hold-to-talk dictation for GNOME on Wayland. Whisper runs locally; Claude option
 - `voicely/service.py` is the background service. The extension calls it over D-Bus (`io.github.anasnew99.Voicely`): `Start`, `Stop`, `Cancel`. It answers with the signals `State`, `Level` and `Result`.
 - `voicely/recorder.py` records with `parecord`, only between start and stop.
 - `voicely/speech.py` owns `voicely/worker.py`, a separate process that holds Whisper. Killing it is how GPU memory is freed and how GPU crashes are survived.
-- `voicely/polish.py` calls Claude, through the API or the user's own `claude`.
+- `voicely/polish.py` picks the cleanup backend and calls Claude, through the API or the user's own `claude`.
+- `voicely/local.py` runs S1-mini in a llama.cpp process, on the CPU, over a private socket.
 - `voicely/config.py` holds the settings, their defaults and the shipped `config.toml` text.
 
 `install.sh` copies everything to `~/.local/share`. Running code is the installed copy, not this folder.
@@ -33,8 +34,9 @@ journalctl --user -u voicely -f
 
 ## Rules
 
-- Never lose a dictation. If Claude fails, type the raw transcript and say why. If the GPU fails, retry the same audio on the CPU.
-- Never use Claude Code unless the settings say `polish = "claude-code"`. It spends the user's own plan, so don't make it a fallback.
+- Never lose a dictation. If cleanup fails, type the raw transcript and say why. If the GPU fails, retry the same audio on the CPU.
+- Use only the cleanup backend the settings name. Never fall back from local to Claude: people choose local for privacy. Claude Code also spends the user's own plan.
+- Always call the model "S1-mini" by "Superwhisper", spelled that way. Its license requires it, and requires LICENSE and NOTICE to stay beside the model file.
 - Never log or save what the user said, and never save audio.
 - Never listen when the user can't tell: the pill shows whenever the microphone is open, and `disable()` (which runs at screen lock) cancels.
 - Messages in the pill are for users: short, plain, no stack traces.
@@ -51,4 +53,5 @@ journalctl --user -u voicely -f
 - **NVIDIA libraries come from pip**, so `speech.py` sets `LD_LIBRARY_PATH` before starting the worker. It can't be set from inside the process.
 - **Whisper on the GPU uses `int8_float32`.** GTX 16-series cards have trouble with float16.
 - **Thinking is turned off only for Haiku models.** Other current Claude models reject `thinking: disabled`.
+- **S1-mini needs its exact system prompt and control line**, with thinking turned off. Any other wording gives garbled or empty output. An empty reply is correct for "um, uh".
 - **`claude_binary()` checks `~/.local/bin` itself**, because a systemd service often has a shorter `PATH`.

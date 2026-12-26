@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Removes Voicely, including the Whisper model. Keeps your settings and API key.
+# Removes Voicely, including the speech and cleanup models. Keeps your settings and API key.
 set -uo pipefail
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 config="${XDG_CONFIG_HOME:-$HOME/.config}"

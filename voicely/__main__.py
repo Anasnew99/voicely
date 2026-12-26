@@ -54,14 +54,15 @@ async def _status():
 
 def cmd_status(_):
     s = asyncio.run(_status())
-    how = {"api": "Claude API", "claude-code": "Claude Code sign-in", "off": "off"}[s["polish"]]
-    if s["polish"] == "off":
-        how += {"api": " (no API key; add one with `voicely key`)",
-                "claude-code": " (Claude Code isn't signed in; run `claude auth login`)",
-                "off": ""}[s["polish_setting"]]
+    how = {"local": "S1-mini by Superwhisper, on this computer",
+           "api": f"Claude API, {s['model']}",
+           "claude-code": f"Claude Code sign-in, {s['model']}",
+           "off": "off"}[s["polish"]]
+    if s["polish_off_because"]:
+        how += f" ({s['polish_off_because']})"
     print("Service:       running")
     print(f"Speech model:  {s['speech_model']}")
-    print(f"Polishing:     {how}" + (f", {s['model']}" if s["polish"] != "off" else ""))
+    print(f"Polishing:     {how}")
     mic = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True)
     print(f"Microphone:    {settings.load()[0].microphone or mic.stdout.strip()}")
     if s["config_problem"]:
@@ -70,6 +71,7 @@ def cmd_status(_):
 
 def cmd_file(args):
     """Transcribe an audio file through the same pipeline."""
+    from .local import LocalModel
     from .polish import PolishError, choose_backend, make_polisher
     from .speech import Speech
 
@@ -80,12 +82,12 @@ def cmd_file(args):
         pcm = subprocess.run(
             ["ffmpeg", "-v", "error", "-i", args.path, "-ac", "1", "-ar", "16000",
              "-f", "s16le", "-"], check=True, capture_output=True).stdout
-        speech = Speech()
+        speech, local_model = Speech(), LocalModel()
         try:
-            raw = await speech.transcribe(pcm, config)
-            backend = await choose_backend(config)
-            if backend and raw:
-                polisher = make_polisher(backend, config)
+            raw, language = await speech.transcribe(pcm, config)
+            backend, _ = await choose_backend(config)
+            if backend and raw and (backend != "local" or language == "en"):
+                polisher = make_polisher(backend, config, local_model)
                 try:
                     raw = await polisher.polish(raw, "")
                 except PolishError as e:
@@ -95,6 +97,7 @@ def cmd_file(args):
             print(raw)
         finally:
             await speech.unload()
+            await local_model.unload()
 
     asyncio.run(go())
 

@@ -30,15 +30,18 @@ device = "auto"
 # Free the GPU after this many idle minutes.
 idle_unload_minutes = 10
 
-# How Claude polishes the text:
-#   "api"          with your Claude API key; save one with `voicely key`
-#   "claude-code"  with your own Claude Code sign-in; counts toward your plan's limits
-#   "off"          no polishing; nothing leaves this computer
-# With "api" and no key, the text is typed unpolished.
-polish = "api"
-model = "claude-haiku-5-5"
+# What cleans up the text:
+#   "local"        S1-mini by Superwhisper, on this computer. English only.
+#   "api"          Claude, with your API key; save one with `voicely key`
+#   "claude-code"  Claude, with your own Claude Code sign-in; counts toward your
+#                  plan's limits
+#   "off"          nothing; you get the text as Whisper heard it
+# With "local" or "off", nothing leaves this computer.
+polish = "local"
 
-# Extra instructions for Claude, e.g. "Use British spelling."
+# These two apply to Claude only.
+model = "claude-haiku-5-5"
+# Extra instructions, e.g. "Use British spelling."
 style = ""
 
 # Add a space after the text, so dictations run on from each other.
@@ -53,7 +56,7 @@ class Config:
     microphone: str = ""
     device: str = "auto"
     idle_unload_minutes: float = 10
-    polish: str = "api"
+    polish: str = "local"
     model: str = "claude-haiku-5-5"
     style: str = ""
     trailing_space: bool = True
@@ -61,7 +64,7 @@ class Config:
 
 CHOICES = {
     "device": ("auto", "gpu", "cpu"),
-    "polish": ("api", "claude-code", "off"),
+    "polish": ("local", "api", "claude-code", "off"),
 }
 
 

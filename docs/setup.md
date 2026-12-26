@@ -3,7 +3,7 @@
 1. [Check your system](#1-check-your-system)
 2. [Install](#2-install)
 3. [Choose your microphone](#3-choose-your-microphone)
-4. [Turn on Claude cleanup](#4-turn-on-claude-cleanup)
+4. [Choose how text is cleaned up](#4-choose-how-text-is-cleaned-up)
 5. [Settings](#5-settings)
 6. [Change the shortcut](#6-change-the-shortcut)
 7. [Turn the microphone button off](#7-turn-the-microphone-button-off)
@@ -70,18 +70,40 @@ To give Voicely its own microphone, list the names, then put one in the `microph
 pactl list short sources
 ```
 
-## 4. Turn on Claude cleanup
+## 4. Choose how text is cleaned up
 
-Without this, Voicely types what Whisper heard, "um"s included.
+The installer asks this the first time. You can change your mind at any time.
 
-### With an API key (recommended)
+### On your computer (default)
 
-1. Create a key in the [Claude Console](https://platform.claude.com/). Usage is billed to your Console account.
-2. Save it. The key is hidden as you paste, and stored in `~/.config/voicely/api_key`, readable only by you.
+[S1-mini](https://huggingface.co/superwhisper/s1-mini) by Superwhisper cleans up the text on your processor. It is private, works offline and only knows English. If you dictate in another language, you get the text as Whisper heard it.
+
+It doesn't use the `vocabulary` and `style` settings, though Whisper still uses `vocabulary`.
+
+To switch to it:
+
+```bash
+./voicely/install.sh --polish local
+```
+
+### With a Claude API key
+
+Choose this for languages other than English. Your text is sent to Anthropic, but never your voice.
+
+1. Switch to Claude:
+
+```bash
+./voicely/install.sh --polish api
+```
+
+2. Create a key in the [Claude Console](https://platform.claude.com/). Usage is billed to your Console account.
+3. Save it. The key is hidden as you paste, and stored in `~/.config/voicely/api_key`, readable only by you.
 
 ```bash
 voicely key
 ```
+
+4. Add your languages to `languages` with `voicely config`, for example `["en", "hi"]`.
 
 ### With Claude Code
 
@@ -119,10 +141,10 @@ This opens `~/.config/voicely/config.toml`. Changes apply to your next dictation
 | `vocabulary` | `[]` | Names and terms to spell correctly |
 | `microphone` | `""` | A name from `pactl list short sources`. Empty means the system default. |
 | `device` | `"auto"` | `"auto"`, `"gpu"` or `"cpu"` |
-| `idle_unload_minutes` | `10` | When to free the GPU |
-| `polish` | `"api"` | `"api"`, `"claude-code"` or `"off"` |
-| `model` | `"claude-haiku-5-5"` | The Claude model used for cleanup |
-| `style` | `""` | Extra instructions, such as `"Use British spelling."` |
+| `idle_unload_minutes` | `10` | When to free the GPU and memory |
+| `polish` | `"local"` | `"local"`, `"api"`, `"claude-code"` or `"off"` |
+| `model` | `"claude-haiku-5-5"` | The Claude model, if you use Claude |
+| `style` | `""` | Extra instructions for Claude, such as `"Use British spelling."` |
 | `trailing_space` | `true` | Adds a space after the text |
 
 ## 6. Change the shortcut
@@ -151,7 +173,7 @@ Use `true` to bring it back. Both take effect at once.
 | No microphone button in an app | Some apps don't tell GNOME where their cursor is. Super+Z still works there. Password fields and terminals never get the button. |
 | "No sound from the microphone" | The microphone is muted or the wrong one is selected. See [step 3](#3-choose-your-microphone). |
 | "Didn't catch any words" | Speak closer to the microphone and check its input level. |
-| "Typed without polish" | The message says why, such as a rejected key or no connection. |
+| "Typed without polish" | The message says why, such as a rejected key or no connection. If the local model is missing, run `./install.sh --polish local`. |
 | Always slow | Run `voicely status` just after dictating. If the speech model is on `cpu`, the GPU is full or its driver isn't working. |
 | Wrong words or language | Add names to `vocabulary`, and list only the languages you speak in `languages`. |
 | "Copied. Paste it with Ctrl+V" | No window had focus, so the text is on your clipboard. |

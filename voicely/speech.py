@@ -34,7 +34,6 @@ class Speech:
         self._proc = None
         self.device = None          # "cuda" or "cpu" while loaded
         self._lock = asyncio.Lock()
-        self._idle = None
 
     async def _spawn(self, device):
         proc = await asyncio.create_subprocess_exec(
@@ -82,6 +81,7 @@ class Speech:
             await self._ensure(config.device)
 
     async def transcribe(self, pcm, config):
+        """Return (text, language)."""
         async with self._lock:
             try:
                 await self._ensure(config.device)
@@ -94,7 +94,7 @@ class Speech:
                 if "error" in result:
                     await self._kill()
                     raise SpeechError(result["error"])
-                return result["text"]
+                return result["text"], result["language"]
             except asyncio.CancelledError:
                 # A reply nobody reads would be taken for the next one's.
                 await self._kill()
@@ -111,18 +111,7 @@ class Speech:
         seconds = len(pcm) / 32000
         return await self._read(30 + seconds * 3)
 
-    def keep_loaded(self):
-        if self._idle:
-            self._idle.cancel()
-            self._idle = None
-
-    def unload_after(self, minutes):
-        self.keep_loaded()
-        loop = asyncio.get_running_loop()
-        self._idle = loop.call_later(minutes * 60, lambda: loop.create_task(self.unload()))
-
     async def unload(self):
-        self.keep_loaded()
         async with self._lock:
             if self._proc:
                 log.info("speech model unloaded")

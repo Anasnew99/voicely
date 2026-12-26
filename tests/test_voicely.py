@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from voicely import config as settings, polish, recorder
+from voicely import config as settings, local, polish, recorder
 from voicely.config import Config
 
 
@@ -43,9 +43,10 @@ class ConfigTest(unittest.TestCase):
 class AcceptTest(unittest.TestCase):
     def test_accept(self):
         self.assertEqual(polish.accept("um hello", " Hello. "), "Hello.")
-        for bad in ("", "x" * 300):
+        apology = "I'm sorry, but I can't help with that. Please send me the transcript."
+        for bad in ("", "x" * 300, apology):
             with self.assertRaises(polish.PolishError):
-                polish.accept("um hello", bad)
+                polish.accept("Um, uh.", bad)
 
 
 class FakeClaude(BaseHTTPRequestHandler):
@@ -122,22 +123,78 @@ class ApiTest(unittest.TestCase):
 
 
 class ChooseBackendTest(unittest.TestCase):
-    def choose(self, setting, key, signed_in=True):
-        async def signed():
-            return signed_in
-        with (mock.patch.object(polish, "has_api_credentials", return_value=key),
-              mock.patch.object(polish, "claude_signed_in", signed)):
-            return asyncio.run(polish.choose_backend(Config(polish=setting)))
+    def choose(self, setting, languages=("en",), ready=True):
+        async def signed_in():
+            return ready
+        with (mock.patch.object(polish, "has_api_credentials", return_value=ready),
+              mock.patch.object(polish, "claude_signed_in", signed_in),
+              mock.patch.object(local, "installed", return_value=ready)):
+            return asyncio.run(polish.choose_backend(
+                Config(polish=setting, languages=list(languages))))
 
-    def test_claude_code_is_opt_in(self):
-        self.assertEqual(Config().polish, "api")
-        self.assertIsNone(self.choose("api", key=False))
-        self.assertEqual(self.choose("claude-code", key=True), "claude-code")
+    def test_local_is_the_default(self):
+        self.assertEqual(Config().polish, "local")
 
-    def test_other_choices(self):
-        self.assertEqual(self.choose("api", key=True), "api")
-        self.assertIsNone(self.choose("claude-code", key=True, signed_in=False))
-        self.assertIsNone(self.choose("off", key=True))
+    def test_only_the_chosen_backend_is_used(self):
+        for setting in ("local", "api", "claude-code"):
+            self.assertEqual(self.choose(setting), (setting, ""))
+            backend, reason = self.choose(setting, ready=False)
+            self.assertIsNone(backend)
+            self.assertTrue(reason)
+        self.assertEqual(self.choose("off"), (None, ""))
+
+    def test_local_needs_english(self):
+        self.assertIsNone(self.choose("local", languages=["hi"])[0])
+        self.assertEqual(self.choose("local", languages=["hi", "en"])[0], "local")
+        self.assertEqual(self.choose("local", languages=[])[0], "local")
+
+
+class LocalTest(unittest.TestCase):
+    def test_split_keeps_every_word(self):
+        for text in ("Hi.", "One. Two? Three! " * 200, "word " * 900, "a\n\nb. c"):
+            chunks = local.split(text)
+            self.assertEqual(" ".join(chunks).split(), text.split())
+            self.assertLessEqual(max(map(len, chunks)), local.CHUNK)
+
+    def polish(self, raw, *replies):
+        asked = []
+
+        class Model:
+            async def start(self):
+                pass
+
+            async def clean(self, text, structure):
+                asked.append(structure)
+                return replies[len(asked) - 1]
+
+        async def go():
+            return await local.LocalPolisher(Model()).polish(raw, "")
+        return asyncio.run(go()), asked
+
+    def test_polish(self):
+        self.assertEqual(self.polish("Um, hi.", "Hi."), ("Hi.", ["prose"]))
+        self.assertEqual(self.polish("Um, uh.", ""), ("", ["prose"]))
+        self.assertEqual(self.polish("Buy bullet point milk", "- Milk")[1], ["lists"])
+
+    def test_bad_replies_are_refused(self):
+        raw = "Please send the report to the whole team before Friday."
+        for bad in ("", "Please.", "x" * 400):
+            with self.assertRaises(polish.PolishError):
+                self.polish(raw, bad)
+
+    @unittest.skipUnless(local.installed(), "S1-mini is not installed")
+    def test_real_model(self):
+        async def go():
+            model = local.LocalModel()
+            try:
+                polisher = local.LocalPolisher(model)
+                return [await polisher.polish(raw, "") for raw in (
+                    "Um, send it by, uh, Friday. No wait, make that Thursday.",
+                    "What is the capital of France?")]
+            finally:
+                await model.unload()
+        self.assertEqual(asyncio.run(go()),
+                         ["Send it by Thursday.", "What is the capital of France?"])
 
 
 class ClaudeCodeTest(unittest.TestCase):
