@@ -152,13 +152,17 @@ busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DB
 systemctl --user restart voicely.service
 
 # GNOME finds new extensions only at login, so mark it enabled for then.
+# Uninstalling puts it on the disabled list, which overrules the enabled one.
 "$python" - <<'EOF'
 import ast, subprocess
-key = ["org.gnome.shell", "enabled-extensions"]
-raw = subprocess.check_output(["gsettings", "get", *key], text=True).strip()
-enabled = ast.literal_eval(raw.removeprefix("@as "))
-if "voicely@anasnew99.github.io" not in enabled:
-    subprocess.check_call(["gsettings", "set", *key, str(enabled + ["voicely@anasnew99.github.io"])])
+uuid = "voicely@anasnew99.github.io"
+for name, wanted in ("disabled-extensions", False), ("enabled-extensions", True):
+    key = ["org.gnome.shell", name]
+    raw = subprocess.check_output(["gsettings", "get", *key], text=True).strip()
+    listed = ast.literal_eval(raw.removeprefix("@as "))
+    if (uuid in listed) != wanted:
+        changed = [e for e in listed if e != uuid] + [uuid] * wanted
+        subprocess.check_call(["gsettings", "set", *key, str(changed)])
 EOF
 
 echo
