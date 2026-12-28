@@ -157,7 +157,7 @@ gsettings --schemadir ~/.local/share/gnome-shell/extensions/voicely@anasnew99.gi
 
 ## 7. Turn the microphone button off
 
-A small microphone button appears beside the cursor when you click into a text field. To hide it for good:
+A small microphone button appears just above the cursor when you click into a text field. To hide it for good:
 
 ```bash
 gsettings --schemadir ~/.local/share/gnome-shell/extensions/voicely@anasnew99.github.io/schemas set org.gnome.shell.extensions.voicely mic-button false

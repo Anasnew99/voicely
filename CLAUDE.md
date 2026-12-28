@@ -5,7 +5,7 @@ Hold-to-talk dictation for GNOME on Wayland. Whisper runs locally. S1-mini, also
 ## How it fits together
 
 - `extension/extension.js` runs inside GNOME Shell: shortcut, on-screen pill, clipboard and paste. Wayland lets nothing else do these without root or permission prompts.
-- `extension/micButton.js` is the microphone button beside the text cursor. It listens to GNOME's input method and IBus signals, the same ones the on-screen keyboard uses.
+- `extension/micButton.js` is the microphone button just above the text cursor. It listens to GNOME's input method and IBus signals, the same ones the on-screen keyboard uses.
 - `voicely/service.py` is the background service. The extension calls it over D-Bus (`io.github.anasnew99.Voicely`): `Start`, `Stop`, `Cancel`. It answers with the signals `State`, `Level` and `Result`.
 - `voicely/recorder.py` records with `parecord`, only between start and stop.
 - `voicely/speech.py` owns `voicely/worker.py`, a separate process that holds Whisper. Killing it is how GPU memory is freed and how GPU crashes are survived.
@@ -47,7 +47,8 @@ journalctl --user -u voicely -f
 - **Extension changes need a new login.** GNOME Shell on Wayland can't reload an extension's code. Use `tests/e2e.sh` instead of logging out each time.
 - **GNOME Shell drops API between versions.** `shell-version` in `metadata.json` lists what is supported; only 50 has been tested.
 - **Focus events come in bursts, in no fixed order.** An app may send the cursor position before `focus-in`, send `focus-out` twice, or send empty or `NaN` positions. `micButton.js` waits for them to settle.
-- **The microphone button must not take focus** or cover anything but the text field, so it sits on the cursor's own line.
+- **The microphone button must not take focus** or cover the line being typed, so it sits just above it, or below when the window has no room above.
+- **Enter and Esc are taken from the app for the whole dictation**, not only while listening. An early second Enter would send a chat message before the text is typed.
 - **Copy clipboard bytes inside the `get_content` callback.** The shell frees them afterwards.
 - **Always drain the recorder's pipe.** Otherwise `Process.wait()` never returns.
 - **NVIDIA libraries come from pip**, so `speech.py` sets `LD_LIBRARY_PATH` before starting the worker. It can't be set from inside the process.

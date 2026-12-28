@@ -65,13 +65,15 @@ The [setup guide](docs/setup.md) covers each step in detail, plus microphones, l
 | Keys | What happens |
 |---|---|
 | Hold **Super+Z**, speak, let go | Types what you said |
-| Tap **Super+Z**, speak, tap again | The same, hands-free |
-| Click the **microphone button** beside the cursor, speak, click again | The same, with the mouse |
+| Tap **Super+Z**, speak, press **Enter** or tap again | The same, hands-free |
+| Click the **microphone button** above the cursor, speak, press **Enter** or click again | The same, with the mouse |
 | **Esc** while it is listening or working | Discards the dictation |
+
+While you dictate, Enter goes to Voicely and not to the app, so it won't send a message early.
 
 The microphone button appears when you click into a text field, and hides while you type. Password fields and terminals don't get one. You can [turn it off](docs/setup.md#7-turn-the-microphone-button-off).
 
-![The microphone button beside the text cursor](docs/mic-button.png)
+![The microphone button above the text cursor](docs/mic-button.png)
 
 | Command | What it does |
 |---|---|
