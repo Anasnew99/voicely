@@ -4,6 +4,10 @@ An open source alternative to Wispr Flow for Linux, made for Ubuntu and GNOME.
 
 Hold a key, speak, let go. Clean text appears wherever your cursor is.
 
+[![Voicely demo: dictating into a browser, a terminal and a note](docs/demo.gif)](docs/demo.mp4)
+
+[Watch the demo in full quality](docs/demo.mp4) (66 seconds, no sound)
+
 ![Voicely listening](docs/listening.png)
 
 - **Your voice stays on your computer.** Whisper large-v3-turbo turns speech into text locally, on your GPU or CPU.
