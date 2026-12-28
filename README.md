@@ -8,8 +8,6 @@ Hold a key, speak, let go. Clean text appears wherever your cursor is.
 
 [Watch the demo in full quality](docs/demo.mp4) (66 seconds, no sound)
 
-![Voicely listening](docs/listening.png)
-
 - **Your voice stays on your computer.** Whisper large-v3-turbo turns speech into text locally, on your GPU or CPU.
 - **Your text is cleaned up.** It drops the "um"s, fixes punctuation and applies your corrections, so "at five, no wait, six" becomes "at 6".
 - **You choose where that happens.** By default, a small model does it on your computer, privately and offline. For languages other than English, choose Claude.
