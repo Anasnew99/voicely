@@ -5,13 +5,17 @@
       <default>['&lt;Super&gt;z']</default>
       <summary>Hold to dictate, or tap to start and tap again to finish</summary>
     </key>
+    <key name="finish" type="as">
+      <default>['Return', 'KP_Enter']</default>
+      <summary>Finish the current dictation (active only during one)</summary>
+    </key>
     <key name="cancel" type="as">
       <default>['Escape']</default>
       <summary>Discard the current dictation (active only during one)</summary>
     </key>
     <key name="mic-button" type="b">
       <default>true</default>
-      <summary>Show a microphone button beside the cursor in text fields</summary>
+      <summary>Show a microphone button near the cursor in text fields</summary>
     </key>
   </schema>
 </schemalist>

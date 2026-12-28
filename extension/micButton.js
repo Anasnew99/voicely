@@ -1,4 +1,4 @@
-// A small microphone button beside the text cursor of the focused text field.
+// A small microphone button just above the text cursor of the focused text field.
 //
 // GNOME Shell is the input method for every app, so apps tell it when a text
 // field gains focus, what kind of field it is and where the cursor is. That is
@@ -12,7 +12,8 @@ import * as IBusManager from 'resource:///org/gnome/shell/misc/ibusManager.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const SIZE = 26;
-const GAP = 18;                 // between the text cursor and the button
+const GAP = 18;                 // to the side of the text cursor
+const LIFT = 4;                 // above the cursor's line, so the text stays readable
 const AFTER_FOCUS_MS = 250;     // focus arrives as a burst of events
 const AFTER_TYPING_MS = 2000;   // come back once the user pauses
 const SETTLE_MS = 400;           // cursor moves this soon after focus aren't typing
@@ -166,7 +167,10 @@ export class MicButton {
         let left = x + GAP;
         if (left + SIZE > frame.x + frame.width)
             left = x - GAP - SIZE;
-        this.actor.set_position(Math.round(left), Math.round(y + (height - SIZE) / 2));
+        let top = y - LIFT - SIZE;
+        if (top < frame.y)  // no room above: go below the line instead
+            top = y + height + LIFT;
+        this.actor.set_position(Math.round(left), Math.round(top));
         this.actor.show();
         this.actor.ease({opacity: 255, duration: FADE_MS});
     }

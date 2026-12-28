@@ -43,7 +43,7 @@ export default class VoicelyExtension extends Extension {
         this._settings = this.getSettings();
         this._state = 'idle';
         this._timers = new Set();
-        this._cancelBound = false;
+        this._keysBound = false;
         this._keyboard = Clutter.get_default_backend().get_default_seat()
             .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         this._buildPill();
@@ -72,7 +72,7 @@ export default class VoicelyExtension extends Extension {
         if (this._state !== 'idle')
             this._call('Cancel');
         Main.wm.removeKeybinding('dictate');
-        this._bindCancel(false);
+        this._bindKeys(false);
         for (const id of this._timers)
             GLib.source_remove(id);
         this._timers.clear();
@@ -92,7 +92,7 @@ export default class VoicelyExtension extends Extension {
         if (this._state === 'listening') {
             this._call('Stop');
         } else if (this._start()) {
-            this._label.text = 'Listening · click the microphone to finish';
+            this._label.text = 'Listening · press Enter to finish';
         }
     }
 
@@ -116,7 +116,7 @@ export default class VoicelyExtension extends Extension {
             if (GLib.get_monotonic_time() - pressed > TAP_MS * 1000)
                 this._call('Stop');
             else
-                this._label.text = 'Listening · press again to finish';
+                this._label.text = 'Listening · press Enter to finish';
             return false;
         });
     }
@@ -136,18 +136,30 @@ export default class VoicelyExtension extends Extension {
         return (global.get_pointer()[2] & MODIFIERS) !== 0;
     }
 
-    _bindCancel(on) {
-        if (on === this._cancelBound)
+    // Esc and Enter belong to the dictation while there is one.
+    _bindKeys(on) {
+        if (on === this._keysBound)
             return;
-        this._cancelBound = on;
-        if (on) {
-            Main.wm.addKeybinding('cancel', this._settings, Meta.KeyBindingFlags.NONE,
-                Shell.ActionMode.NORMAL, () => {
-                    this._call('Cancel');
-                    this._setState('idle');
-                });
-        } else {
-            Main.wm.removeKeybinding('cancel');
+        this._keysBound = on;
+        const keys = {
+            cancel: () => {
+                this._call('Cancel');
+                this._setState('idle');
+            },
+            // Later presses do nothing until the text is typed: in a chat they
+            // would send the message without it.
+            finish: () => {
+                if (this._state === 'listening')
+                    this._call('Stop');
+            },
+        };
+        for (const [name, onPress] of Object.entries(keys)) {
+            if (on) {
+                Main.wm.addKeybinding(name, this._settings,
+                    Meta.KeyBindingFlags.IGNORE_AUTOREPEAT, Shell.ActionMode.NORMAL, onPress);
+            } else {
+                Main.wm.removeKeybinding(name);
+            }
         }
     }
 
@@ -178,7 +190,7 @@ export default class VoicelyExtension extends Extension {
     _setState(state, detail = '') {
         const changed = state !== this._state;
         this._state = state;
-        this._bindCancel(state in LABELS);
+        this._bindKeys(state in LABELS);
         if (changed) {
             this._mic.setListening(state === 'listening');
             if (state === 'idle')

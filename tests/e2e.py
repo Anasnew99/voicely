@@ -42,7 +42,7 @@ from gi.repository import Gio, GLib  # noqa: E402
 WORK = os.environ["WORK"]
 SERVICE = ("io.github.anasnew99.Voicely", "/io/github/anasnew99/Voicely", "io.github.anasnew99.Voicely")
 REMOTE = "org.gnome.Mutter.RemoteDesktop"
-KEYS = {"super": 125, "z": 44, "esc": 1}
+KEYS = {"super": 125, "z": 44, "esc": 1, "enter": 28}
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 states, failures = [], []
 
@@ -106,6 +106,14 @@ def mic():
         "return JSON.stringify([x + a.width / 2, y + a.height / 2]); })()")))
 
 
+def cursor():
+    """Text cursor as the extension sees it, and the top of the window."""
+    return json.loads(json.loads(js(
+        "(() => { const c = Main.extensionManager.lookup('voicely@anasnew99.github.io')"
+        ".stateObj._mic._cursor; return JSON.stringify({...c,"
+        "top: global.display.focus_window.get_frame_rect().y}); })()")))
+
+
 def click(target):
     for _ in range(80):  # relative, because absolute motion needs a screen cast
         x, y, _mask = json.loads(js("global.get_pointer()"))
@@ -161,6 +169,9 @@ pump(1)
 
 window, seen = open_window("org.test.Editor")
 check("a focused text field gets a microphone button", mic())
+spot, line = mic(), cursor()
+check("the button is just above the line, inside the window",
+      spot and line["top"] + 13 <= spot[1] < line["y"] - 13, (spot, line))
 settings = "Main.extensionManager.lookup('voicely@anasnew99.github.io').stateObj._settings"
 js(settings + ".set_boolean('mic-button', false)")
 check("the button can be turned off", mic() is None, mic())
@@ -196,6 +207,24 @@ key("z", True)
 key("z", False)
 pump(0.4)
 check("the button hides while typing", mic() is None, mic())
+
+before = seen()["text"]
+states.clear()
+shortcut()
+pump(3.5)
+for _ in range(2):  # the second press comes while the text is being prepared
+    key("enter", True)
+    key("enter", False)
+    pump(0.2)
+wait("the dictation to finish", lambda: states and states[-1][0] in ("idle", "error"), 40)
+pump(1.2)
+check("Enter finishes the dictation",
+      len(seen()["text"]) > len(before) and states[-1][0] == "idle", states)
+check("without reaching the app", "Return" not in seen()["keys"], seen()["keys"])
+key("enter", True)
+key("enter", False)
+pump(0.4)
+check("Enter works normally afterwards", seen()["keys"][-1] == "Return", seen()["keys"])
 
 before = seen()["text"]
 states.clear()
