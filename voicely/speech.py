@@ -134,6 +134,8 @@ class Whisper:
 
 def usable(config):
     """Names of the engines that can take this dictation, the chosen one first."""
+    if config.speech == "off":
+        return []
     ready = {"cohere-nano": nano.installed() and nano.supports(config),
              "whisper": (MODEL_DIR / "model.bin").exists()}
     return sorted((name for name in ready if ready[name]), key=lambda n: n != config.speech)
@@ -145,12 +147,16 @@ class Speech:
 
     def check(self, config):
         """Raise SpeechError if nothing can turn this language into text."""
+        if config.speech == "off":
+            raise SpeechError("Dictation is off. Run: ./install.sh --speech cohere-nano")
         if not usable(config):
             if nano.installed():
                 raise SpeechError("Your languages need Whisper. Run: ./install.sh --speech whisper")
             raise SpeechError("No speech model found. Run: ./install.sh")
 
     def describe(self, config):
+        if config.speech == "off":
+            return "off"
         for engine in self._engines.values():
             if engine.loaded:
                 where = "GPU" if engine.device == "cuda" else "CPU"

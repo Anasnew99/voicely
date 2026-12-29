@@ -51,7 +51,13 @@ git clone https://github.com/Anasnew99/voicely.git
 ./voicely/install.sh
 ```
 
-The installer asks two questions; press Enter for the recommended answers. It then downloads about 1 GB of models, or more if you choose Whisper. It installs for your user only and doesn't need `sudo`.
+The installer asks up to three questions; press Enter for the suggested answers. It then downloads about 1 GB of models, or more if you choose Whisper or rewriting. It installs for your user only and doesn't need `sudo`.
+
+To change your answers later, run it with `--ask`. Pressing Enter then keeps what you have:
+
+```bash
+./voicely/install.sh --ask
+```
 
 **Log out and back in.** GNOME only finds new extensions at login. Then click into any text box, hold **Super+Z**, say a sentence and let go. With Whisper, the first dictation takes a few seconds longer while it loads.
 
@@ -93,7 +99,17 @@ Choose this for any other language, such as Hindi, if you switch between languag
 ./voicely/install.sh --speech whisper
 ```
 
-If both are installed, the other one steps in when your choice fails or doesn't know your language. To see which one is in use, run `voicely status`.
+### None
+
+Choose this if you only want to [rewrite](#rewriting) text you select. There is no dictation and no microphone button, and Super+Z only says that dictation is off.
+
+```bash
+./voicely/install.sh --speech off --rewrite local
+```
+
+### Check it
+
+If both models are installed, the other one steps in when your choice fails or doesn't know your language. To see which one is in use, run `voicely status`.
 
 ## 5. Choose how text is cleaned up
 
@@ -146,9 +162,30 @@ claude auth login
 
 2. Run `voicely config` and set `polish = "claude-code"`.
 
+### Rewriting
+
+Rewriting is separate from cleanup. It may change your wording to make the text clearer, so it only happens when you click the pencil button. That button appears after a dictation, and when you select text in a text field. Password fields and terminals never get it.
+
+It is off until you choose what does it:
+
+| Choice | What it uses |
+|---|---|
+| `local` | Gemma 4 E2B on your processor. Private and offline. A 2.8 GB download that needs about 3 GB of free memory while in use. |
+| `api` | Claude, with [your API key](#with-a-claude-api-key) |
+| `claude-code` | Claude, with [your Claude Code sign-in](#with-claude-code) |
+| `off` | Nothing. The button is hidden. |
+
+```bash
+./voicely/install.sh --rewrite local
+```
+
+It uses the `style` and `vocabulary` settings, and takes up to 6,000 characters at a time. To undo a rewrite, press Ctrl+Z in the app.
+
+Gemma works best in English. In other languages it sometimes changes a detail, such as "we" to "I", so read the result. It can also carry out a request instead of rewording it. If the reply comes back in another language, Voicely refuses it and leaves your text alone.
+
 ### Check it
 
-The "Polishing" line shows which one is in use:
+The "Polishing" and "Rewriting" lines show what is in use:
 
 ```bash
 voicely status
@@ -164,15 +201,16 @@ This opens `~/.config/voicely/config.toml`. Changes apply to your next dictation
 
 | Setting | Default | What it does |
 |---|---|---|
-| `speech` | `"cohere-nano"` | `"cohere-nano"` or `"whisper"` |
+| `speech` | `"cohere-nano"` | `"cohere-nano"`, `"whisper"` or `"off"` |
 | `languages` | `["en"]` | Languages you speak, such as `["en", "hi"]`. With several, Whisper picks the closest match each time. `[]` allows any. |
-| `vocabulary` | `[]` | Names and terms to spell correctly. Used by Whisper and Claude. |
+| `vocabulary` | `[]` | Names and terms to spell correctly. Used by Whisper, by Claude and for rewriting. |
 | `microphone` | `""` | A name from `pactl list short sources`. Empty means the system default. |
 | `device` | `"auto"` | Where Whisper runs: `"auto"`, `"gpu"` or `"cpu"` |
 | `idle_unload_minutes` | `10` | When to free the GPU and memory |
 | `polish` | `"local"` | `"local"`, `"api"`, `"claude-code"` or `"off"` |
+| `rewrite` | `"off"` | What the pencil button uses: `"local"`, `"api"`, `"claude-code"` or `"off"` |
 | `model` | `"claude-haiku-5-5"` | The Claude model, if you use Claude |
-| `style` | `""` | Extra instructions for Claude, such as `"Use British spelling."` |
+| `style` | `""` | Extra instructions for Claude and for rewriting, such as `"Use British spelling."` |
 | `trailing_space` | `true` | Adds a space after the text |
 
 ## 7. Change the shortcut
@@ -200,12 +238,16 @@ Use `true` to bring it back. Both take effect at once.
 | Nothing happens on Super+Z | Log out and back in. Then run `gnome-extensions info voicely@anasnew99.github.io`; it should say `ACTIVE`. If not, run `gnome-extensions enable voicely@anasnew99.github.io`. |
 | No microphone button in an app | Some apps don't tell GNOME where their cursor is. Super+Z still works there. Password fields and terminals never get the button. |
 | "No sound from the microphone" | The microphone is muted or the wrong one is selected. See [step 3](#3-choose-your-microphone). |
+| "Dictation is off" | You chose no speech model. Run `./install.sh --speech cohere-nano`. |
 | "Didn't catch any words" | Speak closer to the microphone and check its input level. |
 | "Typed without polish" | The message says why, such as a rejected key or no connection. If the local model is missing, run `./install.sh --polish local`. |
+| No pencil button | Rewriting is off until you [turn it on](#rewriting). In apps that don't report their cursor, it appears at the bottom of the screen after a dictation, but not for selected text. |
+| "Select the text you want to rewrite" | Voicely couldn't find your last dictation in front of the cursor. Select the text, then click the pencil. |
+| "The rewritten text was in another language" | Your text hasn't changed. Try again with a little more or less text selected, or use Claude for rewriting. |
 | "Your languages need Whisper" | Run `./install.sh --speech whisper`, or list one language that Nano knows in `languages`. |
 | Always slow | Run `voicely status` just after dictating. If it says Whisper is on the CPU, the GPU is full or its driver isn't working. Cohere Transcribe 2 Nano is faster there. |
 | Wrong words or language | List only the languages you speak in `languages`. For names, switch to Whisper and add them to `vocabulary`. |
-| "Copied. Paste it with Ctrl+V" | No window had focus, so the text is on your clipboard. |
+| "Copied. Paste it with Ctrl+V" | No window had focus, or the text you were rewriting was no longer selected. The new text is on your clipboard. |
 
 For more detail, read the log:
 

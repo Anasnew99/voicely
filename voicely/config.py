@@ -18,6 +18,7 @@ DEFAULT_TOML = '''\
 #                  nl, pl, pt, vi or zh. Can't use the vocabulary below.
 #   "whisper"      Whisper large-v3-turbo. Slower, but knows about 99 languages,
 #                  can tell them apart, and uses the vocabulary.
+#   "off"          no dictation, only rewriting (see `rewrite` below)
 # If one fails or doesn't know your language, the other is used if installed.
 # To install one: ./install.sh --speech whisper
 speech = "cohere-nano"
@@ -28,7 +29,7 @@ speech = "cohere-nano"
 languages = ["en"]
 
 # Names and terms to spell correctly, e.g. ["GNOME", "Kubernetes", "Priya"].
-# Used by Whisper and Claude.
+# Used by Whisper, by Claude and for rewriting.
 vocabulary = []
 
 # Microphone name from `pactl list short sources`. Empty uses the system default.
@@ -47,12 +48,20 @@ idle_unload_minutes = 10
 #   "claude-code"  Claude, with your own Claude Code sign-in; counts toward your
 #                  plan's limits
 #   "off"          nothing; you get the text as it was heard
-# With "local" or "off", nothing leaves this computer.
+# With "local" or "off", what you dictate stays on this computer.
 polish = "local"
 
-# These two apply to Claude only.
+# What rewrites text when you click the rewrite button, which appears after a
+# dictation and when you select text. It never rewrites anything by itself.
+#   "local"        Gemma 4 E2B, on this computer. A 2.8 GB download that needs
+#                  about 3 GB of memory: ./install.sh --rewrite local
+#   "api" or "claude-code"  Claude, as above
+#   "off"          no rewrite button
+rewrite = "off"
+
+# The Claude model, if you use Claude.
 model = "claude-haiku-5-5"
-# Extra instructions, e.g. "Use British spelling."
+# Extra instructions for Claude and for rewriting, e.g. "Use British spelling."
 style = ""
 
 # Add a space after the text, so dictations run on from each other.
@@ -69,15 +78,17 @@ class Config:
     device: str = "auto"
     idle_unload_minutes: float = 10
     polish: str = "local"
+    rewrite: str = "off"
     model: str = "claude-haiku-5-5"
     style: str = ""
     trailing_space: bool = True
 
 
 CHOICES = {
-    "speech": ("cohere-nano", "whisper"),
+    "speech": ("cohere-nano", "whisper", "off"),
     "device": ("auto", "gpu", "cpu"),
     "polish": ("local", "api", "claude-code", "off"),
+    "rewrite": ("local", "api", "claude-code", "off"),
 }
 
 

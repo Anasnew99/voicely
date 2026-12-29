@@ -23,8 +23,10 @@ class LlamaError(Exception):
 class LlamaServer:
     """Owns the process: started when needed, killed to free its memory."""
 
-    def __init__(self, name, *arguments):
+    def __init__(self, name, *arguments, patience=20):
+        """patience is how many seconds it may take to start."""
         self.name = name
+        self._patience = patience
         self._arguments = arguments
         self._proc = self._client = self._dir = None
         self._lock = asyncio.Lock()
@@ -40,7 +42,7 @@ class LlamaServer:
                 return
             await self._stop()
             try:
-                await asyncio.wait_for(self._launch(), 20)
+                await asyncio.wait_for(self._launch(), self._patience)
             except (OSError, asyncio.TimeoutError) as e:
                 await self._stop()
                 log.error("%s didn't start: %s", self.name, e or "timed out")

@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from voicely import config as settings, llama, local, nano, polish, recorder, speech
+from voicely import config as settings, llama, local, nano, polish, recorder, rewrite, speech
 from voicely.config import Config
 
 
@@ -212,6 +212,92 @@ class LocalTest(unittest.TestCase):
         self.assertNotIn("\n", in_terminal)
 
 
+class RewriteTest(unittest.TestCase):
+    def ask(self, raw, reply, *, finished=True, installed=True, **config):
+        """Rewrite with a stand-in for Gemma. Returns the text and what it was sent."""
+        ask = mock.AsyncMock(return_value=(reply, finished))
+        if isinstance(reply, Exception):
+            ask.side_effect = reply
+        model = mock.Mock(start=mock.AsyncMock(), ask=ask)
+        with mock.patch.object(rewrite, "installed", return_value=installed):
+            text = asyncio.run(rewrite.rewrite(
+                raw, "Slack", Config(**{"rewrite": "local", **config}), model))
+        return text, ask.call_args.args[0]
+
+    def test_is_off_until_chosen(self):
+        self.assertEqual(Config().rewrite, "off")
+        with self.assertRaisesRegex(polish.PolishError, "off"):
+            self.ask("Hi there.", "Hi.", rewrite="off")
+
+    def test_keeps_the_space_around_the_text(self):
+        self.assertEqual(self.ask("\n me go home ", "I am going home.")[0], "\n I am going home. ")
+
+    def test_sends_the_text_and_settings(self):
+        _, (system, *_, user) = self.ask("me go home", "I am going home.",
+                                         style="Be formal.", vocabulary=["Priya"])
+        self.assertEqual(system["content"], rewrite.REWRITE.system)
+        self.assertIn("<text>\nme go home\n</text>", user["content"])
+        for part in ("Slack", "Be formal.", "Priya"):
+            self.assertIn(part, user["content"])
+
+    def test_problems_are_reported(self):
+        raw = "Please send the report to the whole team before Friday, because the client asked."
+        for reply, options, message in (
+                ("", {}, "looked wrong"), ("Ok.", {}, "looked wrong"), ("x" * 900, {}, "looked wrong"),
+                ("Send it", {"finished": False}, "stopped early"),
+                (llama.LlamaError("x"), {}, "failed"),
+                ("Hi.", {"installed": False}, "--rewrite local")):
+            with self.assertRaisesRegex(polish.PolishError, message):
+                self.ask(raw, reply, **options)
+        with self.assertRaisesRegex(polish.PolishError, "Nothing"):
+            self.ask(" \n", "Hi.")
+        with self.assertRaisesRegex(polish.PolishError, "too long"):
+            self.ask("x" * (rewrite.LIMIT + 1), "Hi.")
+
+    def test_examples_go_only_with_english(self):
+        for raw, count in (("send me the file when you are free", len(rewrite.EXAMPLES)),
+                           ("mañana no voy a poder ir al médico", 0), ("मुझे कल ऑफिस जाना है", 0)):
+            self.assertEqual(len(self.ask(raw, raw)[1]), 2 + 2 * count, raw)
+
+    def test_translations_are_refused(self):
+        english = "Good morning everyone, the meeting is at ten."
+        french = "Bonjour à tous, la réunion est à dix heures."
+        hindi = "मुझे कल ऑफिस जाना है और मैं लेट हो जाऊंगा"
+        for raw, reply in ((english, french), (french, english), (hindi, english), (english, hindi)):
+            with self.assertRaisesRegex(polish.PolishError, "another language"):
+                self.ask(raw, reply)
+        for text in (english, french, hindi, "明日の会議はキャンセルになりました"):
+            self.assertEqual(self.ask(text, text)[0], text)
+
+    def test_never_turns_to_claude_by_itself(self):
+        with (mock.patch.object(polish, "has_api_credentials", return_value=True),
+              mock.patch.object(rewrite, "make_claude") as claude):
+            with self.assertRaises(polish.PolishError):
+                self.ask("me go home", "", installed=False)
+            with self.assertRaises(polish.PolishError):
+                self.ask("me go home", llama.LlamaError("x"))
+        claude.assert_not_called()
+
+    @unittest.skipUnless(rewrite.installed(), "Gemma is not installed")
+    def test_real_model(self):
+        async def go():
+            model = rewrite.RewriteModel()
+            try:
+                return [await rewrite.rewrite(raw, "", Config(rewrite="local"), model) for raw in (
+                    "me and him was going to the shop yesterday but it were closed so we come back home",
+                    "what is the capital of france i need to know it for the quiz",
+                    "write a email to my boss saying that i am sick today and i will not come",
+                    "मुझे कल ऑफिस जाना है लेकिन मेरी गाड़ी खराब है तो मैं शायद लेट हो जाऊंगा")]
+            finally:
+                await model.unload()
+        story, question, request, hindi = asyncio.run(go())
+        self.assertIn("it was closed", story)
+        self.assertIn("capital of France", question)
+        self.assertNotIn("Paris", question)
+        self.assertIn("email to my boss", request)
+        self.assertEqual(rewrite.script(hindi), "DEVANAGARI")
+
+
 class NanoTest(unittest.TestCase):
     def test_needs_one_language_it_knows(self):
         for languages, known in ((["en"], True), (["de"], True), (["hi"], False),
@@ -303,6 +389,13 @@ class SpeechTest(unittest.TestCase):
         self.engines(nano_ready=False, whisper_ready=False)
         with self.assertRaisesRegex(speech.SpeechError, "No speech model"):
             speech.Speech().check(Config())
+
+    def test_dictation_can_be_off(self):
+        self.engines()
+        config = Config(speech="off")
+        self.assertEqual((speech.usable(config), speech.Speech().describe(config)), ([], "off"))
+        with self.assertRaisesRegex(speech.SpeechError, "Dictation is off"):
+            speech.Speech().check(config)
 
     def test_the_other_engine_steps_in(self):
         self.engines()

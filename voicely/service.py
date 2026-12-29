@@ -9,7 +9,7 @@ from dbus_fast import BusType, NameFlag, RequestNameReply
 from dbus_fast.aio import MessageBus
 from dbus_fast.service import ServiceInterface, method, signal
 
-from . import config as settings
+from . import config as settings, rewrite
 from .local import LocalModel
 from .polish import PolishError, choose_backend, make_polisher
 from .recorder import RATE, Recorder, RecorderError
@@ -50,6 +50,9 @@ class Dictation:
         finally:
             await asyncio.gather(load, return_exceptions=True)  # transcribe() reports it
         return polisher
+
+    def deliver(self, text):
+        self.service.Result(text)
 
     async def finish(self):
         """Return (text, notice)."""
@@ -103,11 +106,38 @@ class Dictation:
         await self._close(None)
 
 
+class Rewriting:
+    """Text the user asked to have rewritten."""
+
+    def __init__(self, service, text, app):
+        self.service, self.text, self.app = service, text, app
+        self.config, self.problem = settings.load()
+        self.finishing = None
+
+    def deliver(self, text):
+        self.service.Rewritten(text)
+
+    async def finish(self):
+        """Return (text, notice). Without text, the user's own stays as it is."""
+        began = time.monotonic()
+        try:
+            text = await rewrite.rewrite(
+                self.text, self.app, self.config, self.service.rewrite_model)
+        except PolishError as e:
+            return "", str(e)
+        log.info("rewrote %d characters in %.2fs", len(self.text), time.monotonic() - began)
+        return text, self.problem or ""
+
+    async def cancel(self):
+        self.finishing.cancel()
+
+
 class Service(ServiceInterface):
     def __init__(self):
         super().__init__(BUS_NAME)
         self.speech = Speech()
         self.local_model = LocalModel()
+        self.rewrite_model = rewrite.RewriteModel()
         self._idle = None
         self.current = None
         self._tasks = set()
@@ -148,14 +178,33 @@ class Service(ServiceInterface):
             self._rest(dictation)
 
     @method()
+    def Offers(self) -> "bb":
+        """Whether dictation and rewriting are on. Problems are reported on use."""
+        config, _ = settings.load()
+        return [config.speech != "off", config.rewrite != "off"]
+
+    @method()
+    def Rewrite(self, text: "s", app: "s") -> "b":
+        if self.current:
+            return False
+        self.current = job = Rewriting(self, text, app)
+        self._keep_loaded()
+        self.State("rewriting", "")
+        self.finish(job)
+        return True
+
+    @method()
     async def Status(self) -> "s":
         config, problem = settings.load()
         backend, reason = await choose_backend(config)
+        rewriter, rewrite_problem = await rewrite.choose_backend(config)
         return json.dumps({
             "busy": bool(self.current),
             "speech_model": self.speech.describe(config),
             "polish": backend or "off",
             "polish_off_because": reason,
+            "rewrite": config.rewrite,
+            "rewrite_problem": "" if rewriter or config.rewrite == "off" else rewrite_problem,
             "model": config.model,
             "config_problem": problem,
         })
@@ -172,6 +221,10 @@ class Service(ServiceInterface):
     def Result(self, text) -> "s":
         return text
 
+    @signal()
+    def Rewritten(self, text) -> "s":
+        return text
+
     def finish(self, dictation):
         if dictation is self.current and not dictation.finishing:
             dictation.finishing = self.spawn(self._finish(dictation))
@@ -186,14 +239,14 @@ class Service(ServiceInterface):
         except asyncio.CancelledError:
             return
         except Exception:
-            log.exception("dictation failed")
+            log.exception("%s failed", type(dictation).__name__)
             notice = "Something went wrong. See: journalctl --user -u voicely"
         if self.current is not dictation:
             return  # cancelled
         self.current = None
         self._rest(dictation)
         if text:
-            self.Result(text)
+            dictation.deliver(text)
         self.State("error" if notice else "idle", notice)
 
     def _rest(self, dictation):
@@ -209,7 +262,8 @@ class Service(ServiceInterface):
 
     async def unload(self):
         self._keep_loaded()
-        await asyncio.gather(self.speech.unload(), self.local_model.unload())
+        await asyncio.gather(self.speech.unload(), self.local_model.unload(),
+                             self.rewrite_model.unload())
 
 
 async def run():
