@@ -1,20 +1,29 @@
 # voicely
 
-An open source alternative to Wispr Flow for Linux, made for Ubuntu and GNOME.
+**The free, private alternative to Wispr Flow and Grammarly for Ubuntu.**
 
-Hold a key, speak, let go. Clean text appears wherever your cursor is.
+Speak instead of typing, and rewrite clumsy text with a click, in almost any app. It all runs on your own computer: no account, no subscription, no weekly word limits, and nothing leaves your machine unless you choose Claude.
 
-[![Voicely demo: dictating into a browser, a terminal and a note](docs/demo.gif)](docs/demo.mp4)
+[![Voicely demo: dictating into a browser, a terminal and a note, making a list, and rewriting a sentence](docs/demo.gif)](docs/demo.mp4)
 
-[Watch the demo in full quality](docs/demo.mp4) (66 seconds, no sound)
+[Watch the demo in full quality](docs/demo.mp4) (88 seconds, no sound)
 
-- **It's fast, even without a graphics card.** A 7-second sentence becomes text in about 0.3 seconds on a laptop processor.
-- **Your voice stays on your computer.** Cohere Transcribe 2 Nano turns speech into text locally. Prefer Whisper? You can choose it instead.
-- **Your text is cleaned up.** It drops the "um"s, fixes punctuation and applies your corrections, so "at five, no wait, six" becomes "at 6". When you clearly list things, it types them as a list.
-- **You choose where that happens.** By default, a small model does it on your computer, privately and offline. For languages other than English, choose Claude.
-- **It can rewrite too, when you ask.** Click the pencil after a dictation, or select any text you're editing, for a clearer version. This is off until you [turn it on](#3-rewriting).
+## What it does
+
+| Dictate, like Wispr Flow | Rewrite, like Grammarly |
+|---|---|
+| ![Speaking three tasks, which appear as a numbered list](docs/lists.gif) | ![Selecting a sentence and clicking the pencil to rewrite it](docs/rewrite.gif) |
+| Hold a key, speak, let go. Clean text appears at your cursor, and lists come out as lists. | Select text and click the pencil for a clearer version. You decide when; it never changes text by itself. |
+
+- **Private by design.** Speech, cleanup and rewriting all run on your computer, even offline. Audio is never saved.
+- **Free and open source.** MIT licensed. The models are free too.
+- **Fast, even without a graphics card.** A 7-second sentence becomes text in about 0.3 seconds on a laptop processor.
+- **Cleans up as you go.** It drops the "um"s, fixes punctuation and applies your corrections, so "at five, no wait, six" becomes "at 6".
 - **Works in most apps**, terminals included, and puts your clipboard back afterwards.
 - **Fails safely.** If the speech model fails, it restarts and tries again, and Whisper steps in if you have it. If the cleanup fails, you get the text as it was heard.
+- **Your choice of models.** Use Whisper for about 99 languages, or Claude for cleanup and rewriting if you prefer it.
+
+Voicely rewrites text when you ask. Unlike Grammarly, it doesn't underline mistakes as you type. Rewriting is optional: [choose it when you install](#3-rewriting).
 
 ## Requirements
 
@@ -22,6 +31,7 @@ Hold a key, speak, let go. Clean text appears wherever your cursor is.
 - About 2 GB of disk space and 2 GB of free memory.
 - An x86-64 processor (Intel or AMD). On others, Voicely uses Whisper, without cleanup on your computer.
 - With Whisper: about 3.5 GB of disk space, or 5.5 GB with an NVIDIA GPU. The GPU is optional and needs 2 GB of free memory.
+- With rewriting: about 3 GB more disk space, and 3 GB more memory while in use.
 
 ## Quick start
 
@@ -146,4 +156,4 @@ Issues and pull requests are welcome. [CLAUDE.md](CLAUDE.md) explains how the co
 - [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs them: MIT.
 - [Whisper large-v3-turbo](https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo), if you choose it: MIT.
 
-Voicely is not affiliated with Anthropic, Cohere, Google, OpenAI, Superwhisper or Wispr.
+Voicely is not affiliated with Anthropic, Cohere, Google, Grammarly, OpenAI, Superwhisper or Wispr.
