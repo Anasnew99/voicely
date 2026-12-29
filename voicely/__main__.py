@@ -84,7 +84,7 @@ def cmd_file(args):
              "-f", "s16le", "-"], check=True, capture_output=True).stdout
         speech, local_model = Speech(), LocalModel()
         try:
-            raw, language = await speech.transcribe(pcm, config)
+            raw, language, _ = await speech.transcribe(pcm, config)
             backend, _ = await choose_backend(config)
             if backend and raw and (backend != "local" or language == "en"):
                 polisher = make_polisher(backend, config, local_model)

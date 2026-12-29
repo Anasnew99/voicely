@@ -12,22 +12,33 @@ KEY_FILE = CONFIG_DIR / "api_key"
 DEFAULT_TOML = '''\
 # Voicely settings. Changes apply to your next dictation.
 
+# What turns speech into text, on this computer:
+#   "cohere-nano"  Cohere Transcribe 2 Nano. Fast, even without a graphics card.
+#                  One language at a time: ar, de, el, en, es, fr, it, ja, ko,
+#                  nl, pl, pt, vi or zh. Can't use the vocabulary below.
+#   "whisper"      Whisper large-v3-turbo. Slower, but knows about 99 languages,
+#                  can tell them apart, and uses the vocabulary.
+# If one fails or doesn't know your language, the other is used if installed.
+# To install one: ./install.sh --speech whisper
+speech = "cohere-nano"
+
 # Languages you speak, as codes such as "en", "hi", "es".
-# One language is fastest and most accurate. With several, Voicely picks the
+# One language is fastest and most accurate. With several, Whisper picks the
 # closest match each time. An empty list means any language.
 languages = ["en"]
 
 # Names and terms to spell correctly, e.g. ["GNOME", "Kubernetes", "Priya"].
+# Used by Whisper and Claude.
 vocabulary = []
 
 # Microphone name from `pactl list short sources`. Empty uses the system default.
 microphone = ""
 
-# Where speech is turned into text: "auto" (GPU, or CPU if the GPU is full),
-# "gpu" or "cpu".
+# Where Whisper runs: "auto" (GPU, or CPU if the GPU is full), "gpu" or "cpu".
+# Cohere Transcribe 2 Nano always runs on the CPU.
 device = "auto"
 
-# Free the GPU after this many idle minutes.
+# Free the memory after this many idle minutes.
 idle_unload_minutes = 10
 
 # What cleans up the text:
@@ -35,7 +46,7 @@ idle_unload_minutes = 10
 #   "api"          Claude, with your API key; save one with `voicely key`
 #   "claude-code"  Claude, with your own Claude Code sign-in; counts toward your
 #                  plan's limits
-#   "off"          nothing; you get the text as Whisper heard it
+#   "off"          nothing; you get the text as it was heard
 # With "local" or "off", nothing leaves this computer.
 polish = "local"
 
@@ -51,6 +62,7 @@ trailing_space = true
 
 @dataclass
 class Config:
+    speech: str = "cohere-nano"
     languages: list = field(default_factory=lambda: ["en"])
     vocabulary: list = field(default_factory=list)
     microphone: str = ""
@@ -63,6 +75,7 @@ class Config:
 
 
 CHOICES = {
+    "speech": ("cohere-nano", "whisper"),
     "device": ("auto", "gpu", "cpu"),
     "polish": ("local", "api", "claude-code", "off"),
 }

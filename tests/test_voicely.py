@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from voicely import config as settings, local, polish, recorder
+from voicely import config as settings, llama, local, nano, polish, recorder, speech
 from voicely.config import Config
 
 
@@ -28,7 +28,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(settings.load(Path("/nonexistent")), (Config(), None))
 
     def test_bad_values_fall_back(self):
-        for text in ('device = "tpu"', 'languages = "en"', "languages = [1]",
+        for text in ('device = "tpu"', 'speech = "cohere"', 'languages = "en"', "languages = [1]",
                      "trailing_space = 1", "idle_unload_minutes = true"):
             config, problem = self.load(text)
             self.assertEqual(config, Config(), text)
@@ -195,6 +195,108 @@ class LocalTest(unittest.TestCase):
                 await model.unload()
         self.assertEqual(asyncio.run(go()),
                          ["Send it by Thursday.", "What is the capital of France?"])
+
+
+class NanoTest(unittest.TestCase):
+    def test_needs_one_language_it_knows(self):
+        for languages, known in ((["en"], True), (["de"], True), (["hi"], False),
+                                 (["en", "de"], False), ([], False)):
+            self.assertEqual(nano.supports(Config(languages=languages)), known, languages)
+
+    def test_group(self):
+        self.assertEqual(nano.group([]), [])
+        self.assertEqual(nano.group([(0, 4), (5, 9), (12, 14)], 10), [[0, 9], [12, 14]])
+
+    def hear(self, *replies, language="en", pieces=2):
+        """Replies are texts or errors, in order. Returns the text and the restarts."""
+        engine, replies, restarts = nano.Nano(), list(replies), []
+
+        async def ask(messages, **_):
+            self.assertEqual(messages[0]["content"], f"<|clean|><|{language}|>")
+            answer = replies.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer, answer != "loop"
+
+        async def unload():
+            restarts.append(1)
+        engine._server = mock.Mock(ask=ask, unload=unload, start=mock.AsyncMock())
+        with mock.patch.object(nano, "find_speech", return_value=[b"\0\0"] * pieces):
+            text, _ = asyncio.run(engine.transcribe(b"", Config(languages=[language])))
+        return text, len(restarts)
+
+    def test_pieces_are_joined(self):
+        self.assertEqual(self.hear("One.", "Two."), ("One. Two.", 0))
+        self.assertEqual(self.hear("一。", "二。", language="zh"), ("一。二。", 0))
+        self.assertEqual(self.hear(pieces=0), ("", 0))
+
+    def test_retries_once(self):
+        failed = llama.LlamaError("failed")
+        self.assertEqual(self.hear("One.", failed, "One.", "Two."), ("One. Two.", 1))
+        self.assertEqual(self.hear("loop", "One.", "Two."), ("One. Two.", 1))
+        with self.assertRaises(llama.LlamaError):
+            self.hear(failed, failed)
+
+    @unittest.skipUnless(nano.installed(), "Cohere Transcribe 2 Nano is not installed")
+    def test_real_model_hears_nothing_in_silence(self):
+        async def go():
+            engine = nano.Nano()
+            try:
+                await engine.preload(Config())
+                return await engine.transcribe(bytes(nano.RATE * 6), Config())
+            finally:
+                await engine.unload()
+        self.assertEqual(asyncio.run(go()), ("", "en"))
+
+
+class SpeechTest(unittest.TestCase):
+    def engines(self, *, nano_ready=True, whisper_ready=True):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        if whisper_ready:
+            (Path(folder.name) / "model.bin").touch()
+        for patch in (mock.patch.object(nano, "installed", return_value=nano_ready),
+                      mock.patch.object(speech, "MODEL_DIR", Path(folder.name))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def transcribe(self, config, nano_result, whisper_result):
+        s = speech.Speech()
+        for name, result in (("cohere-nano", nano_result), ("whisper", whisper_result)):
+            answer = {"side_effect": result} if isinstance(result, Exception) else {
+                "return_value": (result, "en")}
+            s._engines[name] = mock.Mock(transcribe=mock.AsyncMock(**answer),
+                                         unload=mock.AsyncMock(), device="cpu")
+            s._engines[name].name = name
+        return asyncio.run(s.transcribe(b"", config))
+
+    def test_nano_is_the_default(self):
+        self.engines()
+        self.assertEqual(speech.usable(Config()), ["cohere-nano", "whisper"])
+        self.assertEqual(speech.usable(Config(speech="whisper")), ["whisper", "cohere-nano"])
+
+    def test_whisper_takes_what_nano_cannot(self):
+        self.engines()
+        for languages in (["hi"], ["en", "hi"], []):
+            self.assertEqual(speech.usable(Config(languages=languages)), ["whisper"])
+
+    def test_says_so_when_nothing_fits(self):
+        self.engines(whisper_ready=False)
+        speech.Speech().check(Config())
+        with self.assertRaisesRegex(speech.SpeechError, "need Whisper"):
+            speech.Speech().check(Config(languages=["hi"]))
+        self.engines(nano_ready=False, whisper_ready=False)
+        with self.assertRaisesRegex(speech.SpeechError, "No speech model"):
+            speech.Speech().check(Config())
+
+    def test_the_other_engine_steps_in(self):
+        self.engines()
+        for error in (llama.LlamaError("x"), RuntimeError("x")):
+            self.assertEqual(self.transcribe(Config(), error, "Hi."), ("Hi.", "en", "whisper on cpu"))
+        self.assertEqual(self.transcribe(Config(speech="whisper"), "Hi.", speech.SpeechError("x")),
+                         ("Hi.", "en", "cohere-nano on cpu"))
+        with self.assertRaisesRegex(speech.SpeechError, "whisper failed"):
+            self.transcribe(Config(), llama.LlamaError("x"), RuntimeError("private words"))
 
 
 class ClaudeCodeTest(unittest.TestCase):

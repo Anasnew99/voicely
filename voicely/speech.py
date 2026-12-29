@@ -1,4 +1,8 @@
-"""Owns the speech-to-text worker: starts it, falls back to CPU, unloads it."""
+"""Turns speech into text with the engine the settings name.
+
+The other engine, if it is installed, steps in when that one fails or doesn't
+know the language. Both run on this computer.
+"""
 import asyncio
 import json
 import logging
@@ -7,7 +11,9 @@ import sys
 import sysconfig
 from pathlib import Path
 
+from . import nano
 from .config import DATA_DIR
+from .llama import LlamaError
 
 log = logging.getLogger("voicely.speech")
 MODEL_DIR = DATA_DIR / "models/large-v3-turbo"
@@ -29,11 +35,19 @@ def _worker_env():
     return env
 
 
-class Speech:
+class Whisper:
+    """Owns the worker: starts it, falls back to the CPU, unloads it."""
+
+    name = "Whisper"
+
     def __init__(self):
         self._proc = None
         self.device = None          # "cuda" or "cpu" while loaded
         self._lock = asyncio.Lock()
+
+    @property
+    def loaded(self):
+        return bool(self._proc) and self._proc.returncode is None
 
     async def _spawn(self, device):
         proc = await asyncio.create_subprocess_exec(
@@ -63,7 +77,7 @@ class Speech:
             await proc.wait()
 
     async def _ensure(self, setting):
-        if self._proc and self._proc.returncode is None:
+        if self.loaded:
             if setting == "auto" or (setting == "gpu") == (self.device == "cuda"):
                 return
         await self._kill()
@@ -116,3 +130,54 @@ class Speech:
             if self._proc:
                 log.info("speech model unloaded")
             await self._kill()
+
+
+def usable(config):
+    """Names of the engines that can take this dictation, the chosen one first."""
+    ready = {"cohere-nano": nano.installed() and nano.supports(config),
+             "whisper": (MODEL_DIR / "model.bin").exists()}
+    return sorted((name for name in ready if ready[name]), key=lambda n: n != config.speech)
+
+
+class Speech:
+    def __init__(self):
+        self._engines = {"cohere-nano": nano.Nano(), "whisper": Whisper()}
+
+    def check(self, config):
+        """Raise SpeechError if nothing can turn this language into text."""
+        if not usable(config):
+            if nano.installed():
+                raise SpeechError("Your languages need Whisper. Run: ./install.sh --speech whisper")
+            raise SpeechError("No speech model found. Run: ./install.sh")
+
+    def describe(self, config):
+        for engine in self._engines.values():
+            if engine.loaded:
+                where = "GPU" if engine.device == "cuda" else "CPU"
+                return f"{engine.name}, on the {where}"
+        names = usable(config)
+        return f"{self._engines[names[0]].name}, not loaded" if names else "not installed"
+
+    async def preload(self, config):
+        self.check(config)
+        chosen, *_ = usable(config)
+        await asyncio.gather(*(e.unload() for n, e in self._engines.items() if n != chosen))
+        await self._engines[chosen].preload(config)
+
+    async def transcribe(self, pcm, config):
+        """Return (text, language, the engine used)."""
+        self.check(config)
+        for name in usable(config):
+            engine = self._engines[name]
+            try:
+                text, language = await engine.transcribe(pcm, config)
+                return text, language, f"{engine.name} on {engine.device}"
+            except Exception as e:  # whatever went wrong, the other engine may manage
+                known = isinstance(e, (SpeechError, LlamaError))
+                failure = str(e) if known else f"{engine.name} failed"
+                log.error("%s: %s", engine.name, e if known else type(e).__name__)
+                await engine.unload()
+        raise SpeechError(failure)
+
+    async def unload(self):
+        await asyncio.gather(*(e.unload() for e in self._engines.values()))
