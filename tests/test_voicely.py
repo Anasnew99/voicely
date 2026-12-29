@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from voicely import config as settings, llama, local, nano, polish, recorder, speech
+from voicely import config as settings, llama, local, nano, polish, recorder, rewrite, speech
 from voicely.config import Config
 
 
@@ -156,7 +156,7 @@ class LocalTest(unittest.TestCase):
             self.assertEqual(" ".join(chunks).split(), text.split())
             self.assertLessEqual(max(map(len, chunks)), local.CHUNK)
 
-    def polish(self, raw, *replies):
+    def polish(self, raw, *replies, app="Slack"):
         asked = []
 
         class Model:
@@ -168,13 +168,22 @@ class LocalTest(unittest.TestCase):
                 return replies[len(asked) - 1]
 
         async def go():
-            return await local.LocalPolisher(Model()).polish(raw, "")
+            return await local.LocalPolisher(Model()).polish(raw, app)
         return asyncio.run(go()), asked
 
     def test_polish(self):
-        self.assertEqual(self.polish("Um, hi.", "Hi."), ("Hi.", ["prose"]))
-        self.assertEqual(self.polish("Um, uh.", ""), ("", ["prose"]))
-        self.assertEqual(self.polish("Buy bullet point milk", "- Milk")[1], ["lists"])
+        self.assertEqual(self.polish("Um, hi.", "Hi."), ("Hi.", ["lists"]))
+        self.assertEqual(self.polish("Um, uh.", ""), ("", ["lists"]))
+
+    def test_terminals_get_a_list_only_when_asked(self):
+        self.assertEqual(self.polish("Hi.", "Hi.", app="Terminal")[1], ["prose"])
+        self.assertEqual(self.polish("Buy bullet point milk", "- Milk", app="Terminal")[1], ["lists"])
+
+    def test_long_text_keeps_lists_on_their_own_lines(self):
+        raw = "word " * 299 + "end. " + "word " * 299 + "end."
+        self.assertEqual(self.polish(raw, "a " * 400, "b " * 400)[0], "a " * 400 + " " + "b " * 400)
+        text = "To do:\n" + "- a\n" * 200
+        self.assertEqual(self.polish(raw, text, "b " * 400)[0], text + "\n" + "b " * 400)
 
     def test_bad_replies_are_refused(self):
         raw = "Please send the report to the whole team before Friday."
@@ -188,13 +197,105 @@ class LocalTest(unittest.TestCase):
             model = local.LocalModel()
             try:
                 polisher = local.LocalPolisher(model)
-                return [await polisher.polish(raw, "") for raw in (
-                    "Um, send it by, uh, Friday. No wait, make that Thursday.",
-                    "What is the capital of France?")]
+                todo = "We need to do three things. Make an app. Add our to-dos. Then visit a doctor."
+                return [await polisher.polish(raw, app) for raw, app in (
+                    ("Um, send it by, uh, Friday. No wait, make that Thursday.", ""),
+                    ("What is the capital of France?", ""),
+                    ("I invited Sam, Priya and Tom to the call.", ""),
+                    (todo, "Slack"), (todo, "Terminal"))]
             finally:
                 await model.unload()
-        self.assertEqual(asyncio.run(go()),
-                         ["Send it by Thursday.", "What is the capital of France?"])
+        *sentences, listed, in_terminal = asyncio.run(go())
+        self.assertEqual(sentences, ["Send it by Thursday.", "What is the capital of France?",
+                                     "I invited Sam, Priya, and Tom to the call."])
+        self.assertEqual(listed.count("\n- "), 3, listed)
+        self.assertNotIn("\n", in_terminal)
+
+
+class RewriteTest(unittest.TestCase):
+    def ask(self, raw, reply, *, finished=True, installed=True, **config):
+        """Rewrite with a stand-in for Gemma. Returns the text and what it was sent."""
+        ask = mock.AsyncMock(return_value=(reply, finished))
+        if isinstance(reply, Exception):
+            ask.side_effect = reply
+        model = mock.Mock(start=mock.AsyncMock(), ask=ask)
+        with mock.patch.object(rewrite, "installed", return_value=installed):
+            text = asyncio.run(rewrite.rewrite(
+                raw, "Slack", Config(**{"rewrite": "local", **config}), model))
+        return text, ask.call_args.args[0]
+
+    def test_is_off_until_chosen(self):
+        self.assertEqual(Config().rewrite, "off")
+        with self.assertRaisesRegex(polish.PolishError, "off"):
+            self.ask("Hi there.", "Hi.", rewrite="off")
+
+    def test_keeps_the_space_around_the_text(self):
+        self.assertEqual(self.ask("\n me go home ", "I am going home.")[0], "\n I am going home. ")
+
+    def test_sends_the_text_and_settings(self):
+        _, (system, *_, user) = self.ask("me go home", "I am going home.",
+                                         style="Be formal.", vocabulary=["Priya"])
+        self.assertEqual(system["content"], rewrite.REWRITE.system)
+        self.assertIn("<text>\nme go home\n</text>", user["content"])
+        for part in ("Slack", "Be formal.", "Priya"):
+            self.assertIn(part, user["content"])
+
+    def test_problems_are_reported(self):
+        raw = "Please send the report to the whole team before Friday, because the client asked."
+        for reply, options, message in (
+                ("", {}, "looked wrong"), ("Ok.", {}, "looked wrong"), ("x" * 900, {}, "looked wrong"),
+                ("Send it", {"finished": False}, "stopped early"),
+                (llama.LlamaError("x"), {}, "failed"),
+                ("Hi.", {"installed": False}, "--rewrite local")):
+            with self.assertRaisesRegex(polish.PolishError, message):
+                self.ask(raw, reply, **options)
+        with self.assertRaisesRegex(polish.PolishError, "Nothing"):
+            self.ask(" \n", "Hi.")
+        with self.assertRaisesRegex(polish.PolishError, "too long"):
+            self.ask("x" * (rewrite.LIMIT + 1), "Hi.")
+
+    def test_examples_go_only_with_english(self):
+        for raw, count in (("send me the file when you are free", len(rewrite.EXAMPLES)),
+                           ("mañana no voy a poder ir al médico", 0), ("मुझे कल ऑफिस जाना है", 0)):
+            self.assertEqual(len(self.ask(raw, raw)[1]), 2 + 2 * count, raw)
+
+    def test_translations_are_refused(self):
+        english = "Good morning everyone, the meeting is at ten."
+        french = "Bonjour à tous, la réunion est à dix heures."
+        hindi = "मुझे कल ऑफिस जाना है और मैं लेट हो जाऊंगा"
+        for raw, reply in ((english, french), (french, english), (hindi, english), (english, hindi)):
+            with self.assertRaisesRegex(polish.PolishError, "another language"):
+                self.ask(raw, reply)
+        for text in (english, french, hindi, "明日の会議はキャンセルになりました"):
+            self.assertEqual(self.ask(text, text)[0], text)
+
+    def test_never_turns_to_claude_by_itself(self):
+        with (mock.patch.object(polish, "has_api_credentials", return_value=True),
+              mock.patch.object(rewrite, "make_claude") as claude):
+            with self.assertRaises(polish.PolishError):
+                self.ask("me go home", "", installed=False)
+            with self.assertRaises(polish.PolishError):
+                self.ask("me go home", llama.LlamaError("x"))
+        claude.assert_not_called()
+
+    @unittest.skipUnless(rewrite.installed(), "Gemma is not installed")
+    def test_real_model(self):
+        async def go():
+            model = rewrite.RewriteModel()
+            try:
+                return [await rewrite.rewrite(raw, "", Config(rewrite="local"), model) for raw in (
+                    "me and him was going to the shop yesterday but it were closed so we come back home",
+                    "what is the capital of france i need to know it for the quiz",
+                    "write a email to my boss saying that i am sick today and i will not come",
+                    "मुझे कल ऑफिस जाना है लेकिन मेरी गाड़ी खराब है तो मैं शायद लेट हो जाऊंगा")]
+            finally:
+                await model.unload()
+        story, question, request, hindi = asyncio.run(go())
+        self.assertIn("it was closed", story)
+        self.assertIn("capital of France", question)
+        self.assertNotIn("Paris", question)
+        self.assertIn("email to my boss", request)
+        self.assertEqual(rewrite.script(hindi), "DEVANAGARI")
 
 
 class NanoTest(unittest.TestCase):
@@ -288,6 +389,13 @@ class SpeechTest(unittest.TestCase):
         self.engines(nano_ready=False, whisper_ready=False)
         with self.assertRaisesRegex(speech.SpeechError, "No speech model"):
             speech.Speech().check(Config())
+
+    def test_dictation_can_be_off(self):
+        self.engines()
+        config = Config(speech="off")
+        self.assertEqual((speech.usable(config), speech.Speech().describe(config)), ([], "off"))
+        with self.assertRaisesRegex(speech.SpeechError, "Dictation is off"):
+            speech.Speech().check(config)
 
     def test_the_other_engine_steps_in(self):
         self.engines()

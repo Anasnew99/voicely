@@ -10,7 +10,7 @@ import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {MicButton} from './micButton.js';
+import {CursorButtons} from './cursorButtons.js';
 
 const BUS_NAME = 'io.github.anasnew99.Voicely';
 const PATH = '/io/github/anasnew99/Voicely';
@@ -18,6 +18,7 @@ const PATH = '/io/github/anasnew99/Voicely';
 const TAP_MS = 350;             // a shorter press means "keep listening"
 const RESTORE_CLIPBOARD_MS = 800;
 const NOTICE_MS = 3500;
+const SELECT_MS = 1500;          // how long an app may take to select text
 const BARS = 7;
 const BAR_MIN = 4;
 const BAR_MAX = 20;
@@ -31,11 +32,20 @@ const MODIFIERS =
 const TERMINALS = ['terminal', 'ptyxis', 'kgx', 'gnome.console', 'konsole', 'kitty',
     'alacritty', 'wezterm', 'ghostty', 'tilix', 'terminator', 'xterm', 'foot'];
 
-const LABELS = {listening: 'Listening', transcribing: 'Transcribing', polishing: 'Polishing'};
+const LABELS = {
+    listening: 'Listening', transcribing: 'Transcribing', polishing: 'Polishing',
+    rewriting: 'Rewriting',
+};
 
 function isTerminal(window) {
     const wmClass = (window.get_wm_class() ?? '').toLowerCase();
     return TERMINALS.some(t => wmClass.includes(t));
+}
+
+// Apps differ in how they hand back spaces and line breaks.
+function sameText(a, b) {
+    const plain = text => text.replace(/\s+/g, ' ').trim();
+    return plain(a) === plain(b);
 }
 
 export default class VoicelyExtension extends Extension {
@@ -47,11 +57,15 @@ export default class VoicelyExtension extends Extension {
         this._keyboard = Clutter.get_default_backend().get_default_seat()
             .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         this._buildPill();
-        this._mic = new MicButton({
-            isAllowed: window => !isTerminal(window),
-            onClick: () => this._onMicClicked(),
+        this._typed = '';       // the last dictation
+        this._rewriting = null; // the text being rewritten, and its window
+        this._buttons = new CursorButtons({
+            isAllowed: window => this._isFree() && !isTerminal(window),
+            getOffers: reply => this._getOffers(reply),
+            onDictate: () => this._onMicClicked(),
+            onRewrite: typed => this._onRewriteClicked(typed),
         });
-        const updateMic = () => this._mic.setEnabled(this._settings.get_boolean('mic-button'));
+        const updateMic = () => this._buttons.setEnabled(this._settings.get_boolean('mic-button'));
         this._settings.connectObject('changed::mic-button', updateMic, this);
         updateMic();
         this._subscription = Gio.DBus.session.signal_subscribe(
@@ -78,8 +92,9 @@ export default class VoicelyExtension extends Extension {
         this._timers.clear();
         this._restoreClipboard = null;
         this._settings.disconnectObject(this);
-        this._mic.destroy();
-        this._mic = null;
+        this._buttons.destroy();
+        this._buttons = this._rewriting = null;
+        this._typed = '';
         Gio.DBus.session.signal_unsubscribe(this._subscription);
         Gio.bus_unwatch_name(this._watch);
         this._pill.destroy();
@@ -122,14 +137,22 @@ export default class VoicelyExtension extends Extension {
     }
 
     _start() {
-        if (this._state !== 'idle' && this._state !== 'error')
+        if (!this._isFree())
             return false;
         const window = global.display.focus_window;
-        const app = window
-            ? Shell.WindowTracker.get_default().get_window_app(window)?.get_name() ?? '' : '';
+        // The service keeps text for terminals on one line, whatever their name.
+        let app = '';
+        if (window) {
+            app = isTerminal(window) ? 'Terminal'
+                : Shell.WindowTracker.get_default().get_window_app(window)?.get_name() ?? '';
+        }
         this._setState('listening');
         this._call('Start', new GLib.Variant('(s)', [app]));
         return true;
+    }
+
+    _isFree() {
+        return this._state === 'idle' || this._state === 'error';
     }
 
     _modifiersHeld() {
@@ -172,7 +195,7 @@ export default class VoicelyExtension extends Extension {
                     bus.call_finish(result);
                 } catch (e) {
                     console.error(`Voicely: ${name}: ${e.message}`);
-                    if (this._pill && name === 'Start')
+                    if (this._pill && (name === 'Start' || name === 'Rewrite'))
                         this._setState('error', "Dictation service isn't running");
                 }
             });
@@ -185,16 +208,24 @@ export default class VoicelyExtension extends Extension {
             this._showLevel(args[0]);
         else if (name === 'Result')
             this._insert(args[0]);
+        else if (name === 'Rewritten')
+            this._replace(args[0]);
     }
 
     _setState(state, detail = '') {
         const changed = state !== this._state;
+        const wasListening = this._state === 'listening';
         this._state = state;
         this._bindKeys(state in LABELS);
         if (changed) {
-            this._mic.setListening(state === 'listening');
+            if (wasListening || state === 'listening')
+                this._buttons.setListening(state === 'listening');
+            if (state === 'rewriting')
+                this._buttons.hide();
+            else
+                this._rewriting = null;
             if (state === 'idle')
-                this._mic.offer();
+                this._buttons.offer();
         }
 
         if (state === 'idle') {
@@ -262,16 +293,115 @@ export default class VoicelyExtension extends Extension {
         });
     }
 
+    // --- rewriting ------------------------------------------------------
+
+    _getOffers(reply) {
+        Gio.DBus.session.call(BUS_NAME, PATH, BUS_NAME, 'Offers', null, null,
+            Gio.DBusCallFlags.NONE, 5000, null, (bus, result) => {
+                let offers = [true, false];
+                try {
+                    offers = bus.call_finish(result).deepUnpack();
+                } catch (e) {
+                    console.error(`Voicely: Offers: ${e.message}`);
+                }
+                if (this._buttons)
+                    reply(...offers);
+            });
+    }
+
+    // The text is selected first, so that pasting the new text replaces it.
+    _onRewriteClicked(typed) {
+        const window = global.display.focus_window;
+        if (!window || !this._isFree())
+            return;
+        const text = this._typed;
+        this._setState('rewriting');
+        const job = this._rewriting = {window, text: ''};
+        const begin = selected => {
+            if (job !== this._rewriting)
+                return;  // cancelled
+            job.text = selected;
+            const app = Shell.WindowTracker.get_default().get_window_app(window)?.get_name() ?? '';
+            this._call('Rewrite', new GLib.Variant('(ss)', [selected, app]));
+        };
+        if (!typed) {
+            this._readSelection(begin);
+            return;
+        }
+        this._selectBack([...new Intl.Segmenter().segment(text)].length);
+        const giveUp = GLib.get_monotonic_time() + SELECT_MS * 1000;
+        const look = () => this._readSelection(selected => {
+            if (job !== this._rewriting)
+                return;
+            if (sameText(selected, text)) {
+                begin(selected);
+            } else if (GLib.get_monotonic_time() < giveUp) {
+                this._later(50, look);
+            } else {
+                // Something else is there now. Unselect it and leave it alone.
+                this._sendKey(Clutter.KEY_Right, true);
+                this._sendKey(Clutter.KEY_Right, false);
+                this._setState('error', 'Select the text you want to rewrite');
+            }
+        });
+        look();
+    }
+
+    _selectBack(characters) {
+        this._sendKey(Clutter.KEY_Shift_L, true);
+        for (let i = 0; i < characters; i++) {
+            this._sendKey(Clutter.KEY_Left, true);
+            this._sendKey(Clutter.KEY_Left, false);
+        }
+        this._sendKey(Clutter.KEY_Shift_L, false);
+    }
+
+    _replace(text) {
+        const job = this._rewriting;
+        if (!job)
+            return;
+        // Never paste over anything but the text that was rewritten.
+        this._readSelection(selected => {
+            if (global.display.focus_window === job.window && sameText(selected, job.text))
+                this._pasteText(text, job.window, () => this._buttons.pasted(false));
+            else
+                this._leaveOnClipboard(text);
+        });
+    }
+
+    _readSelection(callback) {
+        let called = false;
+        const reply = text => {
+            if (called || !this._pill)
+                return;
+            called = true;
+            callback(text ?? '');
+        };
+        St.Clipboard.get_default().get_text(St.ClipboardType.PRIMARY, (_clipboard, text) => reply(text));
+        this._later(500, () => reply(''));  // the app may not answer
+    }
+
     // --- inserting text -------------------------------------------------
 
     _insert(text) {
-        const clipboard = St.Clipboard.get_default();
         const window = global.display.focus_window;
         if (!window) {
-            clipboard.set_text(St.ClipboardType.CLIPBOARD, text);
-            this._later(50, () => this._setState('error', 'Copied. Paste it with Ctrl+V'));
+            this._leaveOnClipboard(text);
             return;
         }
+        this._pasteText(text, window, () => {
+            this._typed = text;
+            this._buttons.pasted(true);
+        });
+    }
+
+    _leaveOnClipboard(text) {
+        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+        this._later(50, () => this._setState('error', 'Copied. Paste it with Ctrl+V'));
+    }
+
+    _pasteText(text, window, done = null) {
+        const clipboard = St.Clipboard.get_default();
         this._saveClipboard(clipboard, () => {
             clipboard.set_text(St.ClipboardType.CLIPBOARD, text);
             // Held modifiers would turn the paste into a different shortcut.
@@ -280,6 +410,7 @@ export default class VoicelyExtension extends Extension {
                 if (this._modifiersHeld() && (waited += 20) < 3000)
                     return true;
                 this._paste(window);
+                done?.();
                 this._later(RESTORE_CLIPBOARD_MS, () => {
                     this._restoreClipboard?.();
                     this._restoreClipboard = null;
@@ -294,10 +425,13 @@ export default class VoicelyExtension extends Extension {
         if (isTerminal(window))
             keys.push(Clutter.KEY_Shift_L);
         keys.push(Clutter.KEY_v);
-        const send = (key, state) =>
-            this._keyboard.notify_keyval(GLib.get_monotonic_time(), key, state);
-        keys.forEach(k => send(k, Clutter.KeyState.PRESSED));
-        keys.reverse().forEach(k => send(k, Clutter.KeyState.RELEASED));
+        keys.forEach(k => this._sendKey(k, true));
+        keys.reverse().forEach(k => this._sendKey(k, false));
+    }
+
+    _sendKey(key, down) {
+        this._keyboard.notify_keyval(GLib.get_monotonic_time(), key,
+            down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
     }
 
     // Remember what was copied (text or image) so dictating doesn't lose it.

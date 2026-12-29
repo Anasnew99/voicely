@@ -60,9 +60,17 @@ def cmd_status(_):
            "off": "off"}[s["polish"]]
     if s["polish_off_because"]:
         how += f" ({s['polish_off_because']})"
+    rewriting = {"local": "Gemma 4 E2B, on this computer",
+                 "api": f"Claude API, {s['model']}",
+                 "claude-code": f"Claude Code sign-in, {s['model']}",
+                 "off": "off"}[s["rewrite"]]
+    if s["rewrite_problem"]:
+        rewriting += f" ({s['rewrite_problem']})"
     print("Service:       running")
     print(f"Speech model:  {s['speech_model']}")
-    print(f"Polishing:     {how}")
+    if s["speech_model"] != "off":
+        print(f"Polishing:     {how}")
+    print(f"Rewriting:     {rewriting}")
     mic = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True)
     print(f"Microphone:    {settings.load()[0].microphone or mic.stdout.strip()}")
     if s["config_problem"]:
@@ -73,7 +81,7 @@ def cmd_file(args):
     """Transcribe an audio file through the same pipeline."""
     from .local import LocalModel
     from .polish import PolishError, choose_backend, make_polisher
-    from .speech import Speech
+    from .speech import Speech, SpeechError
 
     async def go():
         config, problem = settings.load()
@@ -84,7 +92,10 @@ def cmd_file(args):
              "-f", "s16le", "-"], check=True, capture_output=True).stdout
         speech, local_model = Speech(), LocalModel()
         try:
-            raw, language, _ = await speech.transcribe(pcm, config)
+            try:
+                raw, language, _ = await speech.transcribe(pcm, config)
+            except SpeechError as e:
+                sys.exit(str(e))
             backend, _ = await choose_backend(config)
             if backend and raw and (backend != "local" or language == "en"):
                 polisher = make_polisher(backend, config, local_model)

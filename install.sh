@@ -2,17 +2,22 @@
 # Installs Voicely for the current user. No root needed. Safe to run again.
 #
 #   ./install.sh                   asks what to use the first time
-#   ./install.sh --speech CHOICE   cohere-nano or whisper
+#   ./install.sh --ask             asks again, to change your choices
+#   ./install.sh --speech CHOICE   cohere-nano, whisper or off
 #   ./install.sh --polish CHOICE   local, api, claude-code or off
+#   ./install.sh --rewrite CHOICE  local, api, claude-code or off
 set -euo pipefail
 
-speech="" polish=""
+speech="" polish="" rewrite="" ask=""
 while [ $# -gt 0 ]; do
   case "$1 ${2:-}" in
-    "--speech cohere-nano" | "--speech whisper") speech="$2" ;;
+    "--ask "*) ask=yes; shift; continue ;;
+    "--speech cohere-nano" | "--speech whisper" | "--speech off") speech="$2" ;;
     "--polish local" | "--polish api" | "--polish claude-code" | "--polish off") polish="$2" ;;
-    "--speech "*) echo "--speech takes cohere-nano or whisper" >&2; exit 2 ;;
+    "--rewrite local" | "--rewrite api" | "--rewrite claude-code" | "--rewrite off") rewrite="$2" ;;
+    "--speech "*) echo "--speech takes cohere-nano, whisper or off" >&2; exit 2 ;;
     "--polish "*) echo "--polish takes local, api, claude-code or off" >&2; exit 2 ;;
+    "--rewrite "*) echo "--rewrite takes local, api, claude-code or off" >&2; exit 2 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift 2
@@ -27,8 +32,8 @@ python="$app/venv/bin/python"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/voicely/config.toml"
 whisper_repo="mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 
-# Cohere Transcribe 2 Nano, S1-mini by Superwhisper, and llama.cpp, which runs
-# them. All are pinned.
+# Cohere Transcribe 2 Nano, S1-mini by Superwhisper, Gemma 4 E2B, and llama.cpp,
+# which runs them. All are pinned.
 nano_repo="ggml-org/cohere-transcribe-2.0-nano-GGUF"
 nano_revision="b136349f147af4160b079e667e00601eda37a4a8"
 nano_sha256="f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7  cohere-transcribe-2.0-nano-Q8_0.gguf
@@ -36,64 +41,146 @@ nano_sha256="f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7  c
 s1_repo="superwhisper/s1-mini-GGUF"
 s1_revision="34add00a48a2e5d24e5a4ee5405a99620a3a240c"
 s1_sha256="3b41ebe2502cbd03e811d5d16b022f5ab551eda58d62597d152f89535003c634"
+gemma_repo="ggml-org/gemma-4-E2B-it-GGUF"
+gemma_revision="2a8538c2e2d4687953a86c422c7c623cfd022880"
+gemma_sha256="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
 llama_url="https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-x64.tar.gz"
 llama_sha256="20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83"
 
-for tool in curl tar sha256sum uv parecord glib-compile-schemas gnome-shell; do
+for tool in curl tar sha256sum uv glib-compile-schemas gnome-shell; do
   command -v "$tool" >/dev/null || { echo "Missing: $tool" >&2; exit 1; }
 done
 
-# Ask once. Later runs keep the settings in config.toml.
-if [ -z "$speech" ] && ! grep -qs '^speech *=' "$config"; then
+# The value of a setting in config.toml, or nothing.
+setting() {
+  sed -n "s/^$1 *= *\"\([^\"]*\)\".*/\1/p" "$config" 2>/dev/null | head -n 1
+}
+
+# Whether to ask about a setting. Later runs keep what config.toml says.
+unanswered() {
+  [ -z "${!1}" ] && { [ -n "$ask" ] || [ -z "$(setting "$1")" ]; }
+}
+
+# number VALUE CHOICE...: the place of the value in the list, or nothing.
+number() {
+  local value="$1" i=0
+  shift
+  for choice in "$@"; do
+    i=$((i + 1))
+    [ "$choice" != "$value" ] || echo "$i"
+  done
+}
+
+# choose HIGHEST DEFAULT: sets $answer to a number the user picks. Pressing
+# Enter gives the default, which may also be "keep".
+choose() {
+  while read -rp "Choose 1 to $1 [$2]: " answer || exit 1; do
+    answer="${answer:-$2}"
+    case "$answer" in
+      keep) break ;;
+      [1-9]) [ "$answer" -gt "$1" ] || break ;;
+    esac
+  done
+  echo
+}
+
+# The models that run in llama.cpp need this kind of processor.
+x86="" terminal=""
+[ "$(uname -m)" != x86_64 ] || x86=yes
+[ ! -t 0 ] || terminal=yes
+
+if [ -n "$terminal" ] && { unanswered speech || unanswered polish || unanswered rewrite; }; then
+  printf 'You can change any of these choices later with ./install.sh --ask\n\n'
+fi
+
+if unanswered speech; then
   speech=cohere-nano
-  if [ -t 0 ] && [ "$(uname -m)" = x86_64 ]; then
+  if [ -n "$terminal" ] && [ -n "$x86" ]; then
     cat <<'EOF'
-What should turn your speech into text? Both are private and work offline.
+SPEECH: what should turn your speech into text? Both models are private and
+work offline.
 
   1) Cohere Transcribe 2 Nano (recommended). Fast, even without a graphics card.
      Knows 14 languages, one at a time. 0.5 GB download.
   2) Whisper. Slower, but knows about 99 languages, can switch between them, and
      can learn names you list. 1.6 GB download, plus 1.4 GB with an NVIDIA GPU.
+  3) None. No dictation: only use Voicely to rewrite text you select.
 
-You can change this later.
 EOF
-    while read -rp "Choose 1 or 2 [1]: " answer; do
-      case "$answer" in
-        "" | 1) break ;;
-        2) speech=whisper; break ;;
-      esac
-    done
-    echo
+    now="$(number "$(setting speech)" cohere-nano whisper off)"
+    choose 3 "${now:-1}"
+    case "$answer" in 2) speech=whisper ;; 3) speech=off ;; esac
   fi
 fi
-if [ "$speech" = cohere-nano ] && [ "$(uname -m)" != x86_64 ]; then
+if [ "$speech" = cohere-nano ] && [ -z "$x86" ]; then
   echo "Cohere Transcribe 2 Nano needs an x86-64 processor here, so Voicely will use Whisper."
   speech=whisper
 fi
-if [ -z "$polish" ] && [ ! -f "$config" ]; then
+dictation=yes
+[ "${speech:-$(setting speech)}" != off ] || dictation=""
+
+# Without dictation there is nothing to clean up.
+if [ -n "$dictation" ] && unanswered polish; then
   polish=local
-  if [ -t 0 ]; then
+  if [ -n "$terminal" ]; then
     cat <<'EOF'
-How should Voicely clean up your text (remove "um"s, fix punctuation)?
+CLEANUP: what should tidy up what you dictate? It removes "um"s and fixes
+punctuation, but keeps your words.
 
-  1) On this computer. Private, works offline, English only. 0.5 GB download.
-  2) With Claude. Works in many languages. Your text, but never your voice, is
-     sent to Anthropic, and you need an API key.
+  1) S1-mini by Superwhisper (recommended). On this computer: private and works
+     offline. English only. 0.5 GB download.
+  2) Claude, with an API key. Works in many languages. Your text, but never your
+     voice, is sent to Anthropic, which bills you for it.
+  3) Claude, with your own Claude Code sign-in. The same, but it counts toward
+     your plan's limits. Read "With Claude Code" in docs/setup.md first.
+  4) None. You get the text as it was heard.
 
-You can change this later.
 EOF
-    while read -rp "Choose 1 or 2 [1]: " answer; do
-      case "$answer" in
-        "" | 1) break ;;
-        2) polish=api; break ;;
-      esac
-    done
-    echo
+    now="$(number "$(setting polish)" local api claude-code off)"
+    choose 4 "${now:-1}"
+    case "$answer" in 2) polish=api ;; 3) polish=claude-code ;; 4) polish=off ;; esac
   fi
 fi
-if [ "$polish" = local ] && [ "$(uname -m)" != x86_64 ]; then
+if [ "$polish" = local ] && [ -z "$x86" ]; then
   echo "Cleaning up text on this computer needs an x86-64 processor, so it is off."
   polish=off
+fi
+
+if unanswered rewrite; then
+  rewrite=off
+  if [ -n "$terminal" ] && [ -n "$x86" ]; then
+    cat <<'EOF'
+REWRITING: do you want a button that rewrites text to be clearer? It appears
+when you select text and after you dictate, and does nothing until you click it.
+
+  1) Gemma 4 E2B. On this computer: private and works offline. Best in English.
+     2.8 GB download, and needs about 3 GB of free memory while in use.
+  2) None.
+
+EOF
+    case "$(setting rewrite)" in
+      local) now=1 ;;
+      api | claude-code) now=keep; echo "You use Claude for this now. Press Enter to keep it." ;;
+      # A big download, so only the default when there is nothing else to install.
+      *) if [ -n "$dictation" ]; then now=2; else now=1; fi ;;
+    esac
+    choose 2 "$now"
+    case "$answer" in 1) rewrite=local ;; keep) rewrite="" ;; esac
+  fi
+fi
+if [ "$rewrite" = local ] && [ -z "$x86" ]; then
+  echo "Rewriting text on this computer needs an x86-64 processor, so it is off."
+  rewrite=off
+fi
+
+if [ -z "$dictation" ] && [ "${rewrite:-$(setting rewrite)}" = off ]; then
+  echo "Speech and rewriting would both be off, so there is nothing to install." >&2
+  echo "Run this again and choose at least one. To remove Voicely, run ./uninstall.sh" >&2
+  exit 1
+fi
+if [ -n "$dictation" ] && ! command -v parecord >/dev/null; then
+  echo "Missing: parecord" >&2
+  exit 1
 fi
 
 echo "Python packages"
@@ -131,14 +218,14 @@ Exec=/bin/false
 SystemdService=voicely.service
 EOF
 PYTHONPATH="$app/app" "$python" -c "from voicely.__main__ import ensure_config; ensure_config()"
-for setting in speech polish; do
-  value="${!setting}"
+for name in speech polish rewrite; do
+  value="${!name}"
   if [ -z "$value" ]; then
     continue
-  elif grep -q "^$setting *=" "$config"; then
-    sed -i "s/^$setting *=.*/$setting = \"$value\"/" "$config"
+  elif grep -q "^$name *=" "$config"; then
+    sed -i "s/^$name *=.*/$name = \"$value\"/" "$config"
   else
-    sed -i "1i $setting = \"$value\"" "$config"
+    sed -i "1i $name = \"$value\"" "$config"
   fi
 done
 
@@ -146,7 +233,7 @@ done
 engine="$(PYTHONPATH="$app/app" "$python" -c "
 from voicely import config, nano
 c, _ = config.load()
-print(c.speech if nano.supports(c) else 'whisper')")"
+print(c.speech if c.speech == 'off' or nano.supports(c) else 'whisper')")"
 if [ "$engine" = whisper ]; then
   if grep -q '^speech *= *"cohere-nano"' "$config"; then
     echo "The languages in your settings need Whisper, so Voicely will use that."
@@ -164,7 +251,7 @@ import sys
 from huggingface_hub import snapshot_download
 snapshot_download(sys.argv[1], local_dir=sys.argv[2])" "$whisper_repo" "$app/models/large-v3-turbo"
   fi
-else
+elif [ "$engine" = cohere-nano ]; then
   nano="$app/models/cohere-transcribe-2-nano"
   if [ ! -d "$nano" ]; then
     echo "Cohere Transcribe 2 Nano (0.5 GB)"
@@ -180,7 +267,7 @@ snapshot_download(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3],
   fi
 fi
 
-if grep -q '^polish *= *"local"' "$config"; then
+if [ "$engine" != off ] && [ "$(setting polish)" = local ]; then
   s1="$app/models/s1-mini"
   if [ ! -f "$s1/s1-mini-q4_k_m.gguf" ]; then
     echo "S1-mini by Superwhisper (0.5 GB)"
@@ -198,7 +285,23 @@ snapshot_download(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3],
   fi
 fi
 
-if [ "$engine" = cohere-nano ] || grep -q '^polish *= *"local"' "$config"; then
+if [ "$(setting rewrite)" = local ]; then
+  gemma="$app/models/gemma-4-e2b"
+  if [ ! -d "$gemma" ]; then
+    echo "Gemma 4 E2B (2.8 GB)"
+    rm -rf "$gemma.new"
+    "$python" -c "
+import sys
+from huggingface_hub import snapshot_download
+snapshot_download(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3],
+                  allow_patterns=['gemma-4-E2B-it-Q4_0.gguf'])" \
+      "$gemma_repo" "$gemma_revision" "$gemma.new"
+    echo "$gemma_sha256  $gemma.new/gemma-4-E2B-it-Q4_0.gguf" | sha256sum --check --quiet
+    mv "$gemma.new" "$gemma"
+  fi
+fi
+
+if [ "$engine" = cohere-nano ] || [ -d "${s1:-}" ] || [ -d "${gemma:-}" ]; then
   if [ "$(cat "$app/llama.cpp/version" 2>/dev/null)" != "$llama_sha256" ]; then
     echo "llama.cpp (25 MB)"
     rm -rf "$app/llama.cpp" "$app/llama.new"
@@ -238,4 +341,9 @@ if [ "$polish" = api ]; then
   echo "To add languages, run: voicely config"
   echo
 fi
-echo "Installed. Log out and back in, then hold Super+Z and speak."
+if [ "$engine" = off ]; then
+  echo "Installed. Log out and back in, then select some text you are editing and"
+  echo "click the pencil button."
+else
+  echo "Installed. Log out and back in, then hold Super+Z and speak."
+fi

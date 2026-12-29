@@ -10,8 +10,9 @@ Hold a key, speak, let go. Clean text appears wherever your cursor is.
 
 - **It's fast, even without a graphics card.** A 7-second sentence becomes text in about 0.3 seconds on a laptop processor.
 - **Your voice stays on your computer.** Cohere Transcribe 2 Nano turns speech into text locally. Prefer Whisper? You can choose it instead.
-- **Your text is cleaned up.** It drops the "um"s, fixes punctuation and applies your corrections, so "at five, no wait, six" becomes "at 6".
+- **Your text is cleaned up.** It drops the "um"s, fixes punctuation and applies your corrections, so "at five, no wait, six" becomes "at 6". When you clearly list things, it types them as a list.
 - **You choose where that happens.** By default, a small model does it on your computer, privately and offline. For languages other than English, choose Claude.
+- **It can rewrite too, when you ask.** Click the pencil after a dictation, or select any text you're editing, for a clearer version. This is off until you [turn it on](#3-rewriting).
 - **Works in most apps**, terminals included, and puts your clipboard back afterwards.
 - **Fails safely.** If the speech model fails, it restarts and tries again, and Whisper steps in if you have it. If the cleanup fails, you get the text as it was heard.
 
@@ -42,9 +43,11 @@ git clone https://github.com/Anasnew99/voicely.git
 
 Log out and back in, click into any text box, hold **Super+Z** and speak.
 
-### Which speech model?
+The installer asks up to three questions: what turns your speech into text, what cleans it up, and whether you want a rewrite button. To change your answers later, run `./voicely/install.sh --ask`.
 
-The installer asks what should turn your speech into text. Both run on your computer:
+### 1. Speech
+
+Both models run on your computer:
 
 | | Cohere Transcribe 2 Nano (recommended) | Whisper large-v3-turbo |
 |---|---|---|
@@ -53,15 +56,11 @@ The installer asks what should turn your speech into text. Both run on your comp
 | Uses your vocabulary setting | No | Yes |
 | Needs | 0.5 GB download | 1.6 GB download, plus 1.4 GB with an NVIDIA GPU |
 
-Nano knows Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese. For other languages, such as Hindi, choose Whisper. To switch later:
+Nano knows Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese. For other languages, such as Hindi, choose Whisper.
 
-```bash
-./voicely/install.sh --speech whisper
-```
+If you only want to rewrite text you select, choose **None**. There is then no dictation or microphone button, and the installer skips the cleanup question.
 
-### Clean up on your computer, or with Claude?
-
-The installer also asks how to clean up your text:
+### 2. Cleanup
 
 | | On your computer (default) | With Claude |
 |---|---|---|
@@ -72,11 +71,13 @@ The installer also asks how to clean up your text:
 | Uses your vocabulary and style settings | No | Yes |
 | Needs | 0.5 GB download | A [Claude API key](https://platform.claude.com/) |
 
-On 29 messy English dictations, the two did about equally well. Claude was better with code terms such as "camelCase". To switch later:
+On 29 messy English dictations, the two did about equally well. Claude was better with code terms such as "camelCase". You can also use Claude with [your Claude Code sign-in](docs/setup.md#with-claude-code), or turn cleanup off.
 
-```bash
-./voicely/install.sh --polish api
-```
+### 3. Rewriting
+
+Cleanup keeps your words. Rewriting makes the text clearer and more concise, and only happens when you click the pencil button. It is off unless you choose it.
+
+It uses [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it) on your computer. It is private and works offline, but it is a 2.8 GB download and needs about 3 GB of free memory while in use. A sentence takes about 2 seconds and a long paragraph about 8 on a laptop processor. It works best in English; read the result in other languages. To use Claude instead, which then gets the text you rewrite, run `./voicely/install.sh --rewrite api`.
 
 The [setup guide](docs/setup.md) covers each step in detail, plus microphones, languages, shortcuts and fixes for common problems.
 
@@ -87,7 +88,9 @@ The [setup guide](docs/setup.md) covers each step in detail, plus microphones, l
 | Hold **Super+Z**, speak, let go | Types what you said |
 | Tap **Super+Z**, speak, press **Enter** or tap again | The same, hands-free |
 | Click the **microphone button** above the cursor, speak, press **Enter** or click again | The same, with the mouse |
-| **Esc** while it is listening or working | Discards the dictation |
+| Click the **pencil button** after a dictation | Rewrites what you just dictated, if [rewriting is on](#3-rewriting) |
+| Select text in a text field, click the **pencil button** | Rewrites the selected text |
+| **Esc** while it is listening or working | Discards the dictation, or stops the rewrite |
 
 While you dictate, Enter goes to Voicely and not to the app, so it won't send a message early.
 
@@ -119,8 +122,9 @@ While loaded, Nano uses about 0.8 GB of memory and S1-mini about 1 GB. Whisper u
 
 - The microphone is only open while you dictate. Audio is never saved or sent anywhere.
 - With the default cleanup, nothing leaves your computer.
-- If you choose Claude, it receives the transcript, the name of the app you are typing in, and your vocabulary and style settings.
-- The microphone button uses what apps already tell GNOME: that a text field is focused, its type, and where the cursor is. It doesn't read your text.
+- If you choose Claude for rewriting, it receives the text you click to rewrite, and the same details as below.
+- If you choose Claude for cleanup, it receives the transcript, the name of the app you are typing in, and your vocabulary and style settings.
+- The microphone button uses what apps already tell GNOME: that a text field is focused, its type, where the cursor is, and whether text is selected. The pencil button reads the selected text only when you click it.
 - Logs hold timings and errors, not what you said.
 - To paste, Voicely puts the text on your clipboard for a moment. A clipboard history extension may keep a copy.
 
@@ -134,7 +138,8 @@ Issues and pull requests are welcome. [CLAUDE.md](CLAUDE.md) explains how the co
 
 - [S1-mini](https://huggingface.co/superwhisper/s1-mini) by Superwhisper: Apache 2.0 with a naming clause. Any app that uses it must keep that name.
 - [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), in the [GGUF version by ggml-org](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF): Apache 2.0.
-- [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs both: MIT.
+- [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it), if you choose it for rewriting, in the [GGUF version by ggml-org](https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF): Apache 2.0.
+- [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs them: MIT.
 - [Whisper large-v3-turbo](https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo), if you choose it: MIT.
 
-Voicely is not affiliated with Anthropic, Cohere, OpenAI, Superwhisper or Wispr.
+Voicely is not affiliated with Anthropic, Cohere, Google, OpenAI, Superwhisper or Wispr.
