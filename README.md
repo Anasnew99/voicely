@@ -43,6 +43,10 @@ git clone https://github.com/Anasnew99/voicely.git
 
 Log out and back in, click into any text box, hold **Super+Z** and speak.
 
+[![Installing Voicely: get the tools, clone the project, answer three questions, log out and back in, then dictate](docs/install.gif)](docs/install.mp4)
+
+[Watch the installation in full quality](docs/install.mp4) (60 seconds, no sound). The downloads are sped up.
+
 The installer asks up to three questions: what turns your speech into text, what cleans it up, and whether you want a rewrite button. To change your answers later, run `./voicely/install.sh --ask`.
 
 ### 1. Speech

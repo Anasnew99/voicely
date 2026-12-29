@@ -29,6 +29,8 @@ You don't need to install CUDA. Without an NVIDIA GPU, everything runs on the CP
 
 ## 2. Install
 
+Prefer to watch first? [This video](install.mp4) shows every step in 60 seconds.
+
 Install the system packages. On distributions other than Ubuntu and Debian, look for the packages that provide `parecord` and `glib-compile-schemas`.
 
 ```bash
