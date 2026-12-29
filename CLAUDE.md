@@ -62,4 +62,5 @@ journalctl --user -u voicely -f
 - **Whisper on the GPU uses `int8_float32`.** GTX 16-series cards have trouble with float16.
 - **Thinking is turned off only for Haiku models.** Other current Claude models reject `thinking: disabled`.
 - **S1-mini needs its exact system prompt and control line**, with thinking turned off. Any other wording gives garbled or empty output. An empty reply is correct for "um, uh".
+- **S1-mini gets `Structure: lists` everywhere except terminals**, where a pasted line break could run a command. It is careful: anything that isn't clearly a list stays as sentences. The extension sends "Terminal" as the app name for every terminal.
 - **`claude_binary()` checks `~/.local/bin` itself**, because a systemd service often has a shorter `PATH`.

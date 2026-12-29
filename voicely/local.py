@@ -73,8 +73,11 @@ class LocalPolisher:
 
     async def polish(self, raw, app):
         await self._start
-        structure = "lists" if re.search(r"\bbullet points?\b", raw, re.I) else "prose"
-        cleaned = []
+        # With "lists" the model still keeps anything that isn't clearly a list as
+        # sentences. In a terminal, a pasted line break could run a command.
+        asked = re.search(r"\bbullet points?\b", raw, re.I)
+        structure = "prose" if "terminal" in app.lower() and not asked else "lists"
+        result = ""
         for chunk in split(raw):
             text = await self._model.clean(chunk, structure)
             # Losing most of a passage is a mistake, unless it was only "um"s.
@@ -82,8 +85,10 @@ class LocalPolisher:
                 raise PolishError("The local model's reply looked wrong")
             if len(text) > len(chunk) * 2 + 40:
                 raise PolishError("The local model's reply looked wrong")
-            cleaned.append(text)
-        return " ".join(c for c in cleaned if c)
+            if result and text:  # keep the text around a list off its lines
+                result += "\n" if "\n" in result + text else " "
+            result += text
+        return result
 
     async def close(self):
         await asyncio.gather(self._start, return_exceptions=True)

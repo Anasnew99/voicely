@@ -10,7 +10,7 @@ Hold a key, speak, let go. Clean text appears wherever your cursor is.
 
 - **It's fast, even without a graphics card.** A 7-second sentence becomes text in about 0.3 seconds on a laptop processor.
 - **Your voice stays on your computer.** Cohere Transcribe 2 Nano turns speech into text locally. Prefer Whisper? You can choose it instead.
-- **Your text is cleaned up.** It drops the "um"s, fixes punctuation and applies your corrections, so "at five, no wait, six" becomes "at 6".
+- **Your text is cleaned up.** It drops the "um"s, fixes punctuation and applies your corrections, so "at five, no wait, six" becomes "at 6". When you clearly list things, it types them as a list.
 - **You choose where that happens.** By default, a small model does it on your computer, privately and offline. For languages other than English, choose Claude.
 - **Works in most apps**, terminals included, and puts your clipboard back afterwards.
 - **Fails safely.** If the speech model fails, it restarts and tries again, and Whisper steps in if you have it. If the cleanup fails, you get the text as it was heard.

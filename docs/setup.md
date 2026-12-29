@@ -103,6 +103,8 @@ The installer asks this the first time. You can change your mind at any time.
 
 [S1-mini](https://huggingface.co/superwhisper/s1-mini) by Superwhisper cleans up the text on your processor. It is private, works offline and only knows English. If you dictate in another language, you get the text as it was heard.
 
+When you clearly list three or more things, it types them as a list, one per line. In a terminal it does this only if you say "bullet points", because a line break there can run a command.
+
 It doesn't use the `vocabulary` and `style` settings, though Whisper still uses `vocabulary`.
 
 To switch to it:

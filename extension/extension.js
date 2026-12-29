@@ -125,8 +125,12 @@ export default class VoicelyExtension extends Extension {
         if (this._state !== 'idle' && this._state !== 'error')
             return false;
         const window = global.display.focus_window;
-        const app = window
-            ? Shell.WindowTracker.get_default().get_window_app(window)?.get_name() ?? '' : '';
+        // The service keeps text for terminals on one line, whatever their name.
+        let app = '';
+        if (window) {
+            app = isTerminal(window) ? 'Terminal'
+                : Shell.WindowTracker.get_default().get_window_app(window)?.get_name() ?? '';
+        }
         this._setState('listening');
         this._call('Start', new GLib.Variant('(s)', [app]));
         return true;

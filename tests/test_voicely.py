@@ -156,7 +156,7 @@ class LocalTest(unittest.TestCase):
             self.assertEqual(" ".join(chunks).split(), text.split())
             self.assertLessEqual(max(map(len, chunks)), local.CHUNK)
 
-    def polish(self, raw, *replies):
+    def polish(self, raw, *replies, app="Slack"):
         asked = []
 
         class Model:
@@ -168,13 +168,22 @@ class LocalTest(unittest.TestCase):
                 return replies[len(asked) - 1]
 
         async def go():
-            return await local.LocalPolisher(Model()).polish(raw, "")
+            return await local.LocalPolisher(Model()).polish(raw, app)
         return asyncio.run(go()), asked
 
     def test_polish(self):
-        self.assertEqual(self.polish("Um, hi.", "Hi."), ("Hi.", ["prose"]))
-        self.assertEqual(self.polish("Um, uh.", ""), ("", ["prose"]))
-        self.assertEqual(self.polish("Buy bullet point milk", "- Milk")[1], ["lists"])
+        self.assertEqual(self.polish("Um, hi.", "Hi."), ("Hi.", ["lists"]))
+        self.assertEqual(self.polish("Um, uh.", ""), ("", ["lists"]))
+
+    def test_terminals_get_a_list_only_when_asked(self):
+        self.assertEqual(self.polish("Hi.", "Hi.", app="Terminal")[1], ["prose"])
+        self.assertEqual(self.polish("Buy bullet point milk", "- Milk", app="Terminal")[1], ["lists"])
+
+    def test_long_text_keeps_lists_on_their_own_lines(self):
+        raw = "word " * 299 + "end. " + "word " * 299 + "end."
+        self.assertEqual(self.polish(raw, "a " * 400, "b " * 400)[0], "a " * 400 + " " + "b " * 400)
+        text = "To do:\n" + "- a\n" * 200
+        self.assertEqual(self.polish(raw, text, "b " * 400)[0], text + "\n" + "b " * 400)
 
     def test_bad_replies_are_refused(self):
         raw = "Please send the report to the whole team before Friday."
@@ -188,13 +197,19 @@ class LocalTest(unittest.TestCase):
             model = local.LocalModel()
             try:
                 polisher = local.LocalPolisher(model)
-                return [await polisher.polish(raw, "") for raw in (
-                    "Um, send it by, uh, Friday. No wait, make that Thursday.",
-                    "What is the capital of France?")]
+                todo = "We need to do three things. Make an app. Add our to-dos. Then visit a doctor."
+                return [await polisher.polish(raw, app) for raw, app in (
+                    ("Um, send it by, uh, Friday. No wait, make that Thursday.", ""),
+                    ("What is the capital of France?", ""),
+                    ("I invited Sam, Priya and Tom to the call.", ""),
+                    (todo, "Slack"), (todo, "Terminal"))]
             finally:
                 await model.unload()
-        self.assertEqual(asyncio.run(go()),
-                         ["Send it by Thursday.", "What is the capital of France?"])
+        *sentences, listed, in_terminal = asyncio.run(go())
+        self.assertEqual(sentences, ["Send it by Thursday.", "What is the capital of France?",
+                                     "I invited Sam, Priya, and Tom to the call."])
+        self.assertEqual(listed.count("\n- "), 3, listed)
+        self.assertNotIn("\n", in_terminal)
 
 
 class NanoTest(unittest.TestCase):
