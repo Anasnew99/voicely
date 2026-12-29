@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # Installs Voicely for the current user. No root needed. Safe to run again.
 #
-#   ./install.sh                   asks how to clean up your text the first time
+#   ./install.sh                   asks what to use the first time
+#   ./install.sh --speech CHOICE   cohere-nano or whisper
 #   ./install.sh --polish CHOICE   local, api, claude-code or off
 set -euo pipefail
 
-polish=""
-if [ "${1:-}" = --polish ]; then
-  polish="${2:-}"
-  shift $(($# > 1 ? 2 : 1))
-  case "$polish" in local | api | claude-code | off) ;;
-    *) echo "--polish takes local, api, claude-code or off" >&2; exit 2 ;;
+speech="" polish=""
+while [ $# -gt 0 ]; do
+  case "$1 ${2:-}" in
+    "--speech cohere-nano" | "--speech whisper") speech="$2" ;;
+    "--polish local" | "--polish api" | "--polish claude-code" | "--polish off") polish="$2" ;;
+    "--speech "*) echo "--speech takes cohere-nano or whisper" >&2; exit 2 ;;
+    "--polish "*) echo "--polish takes local, api, claude-code or off" >&2; exit 2 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
-fi
-[ $# -eq 0 ] || { echo "Unknown option: $1" >&2; exit 2; }
+  shift 2
+done
 cd "$(dirname "$(readlink -f "$0")")"
 
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -22,9 +25,14 @@ extension="$data/gnome-shell/extensions/voicely@anasnew99.github.io"
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 python="$app/venv/bin/python"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/voicely/config.toml"
-model="mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+whisper_repo="mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 
-# S1-mini by Superwhisper, and llama.cpp, which runs it. Both are pinned.
+# Cohere Transcribe 2 Nano, S1-mini by Superwhisper, and llama.cpp, which runs
+# them. All are pinned.
+nano_repo="ggml-org/cohere-transcribe-2.0-nano-GGUF"
+nano_revision="b136349f147af4160b079e667e00601eda37a4a8"
+nano_sha256="f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7  cohere-transcribe-2.0-nano-Q8_0.gguf
+8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c  mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"
 s1_repo="superwhisper/s1-mini-GGUF"
 s1_revision="34add00a48a2e5d24e5a4ee5405a99620a3a240c"
 s1_sha256="3b41ebe2502cbd03e811d5d16b022f5ab551eda58d62597d152f89535003c634"
@@ -35,7 +43,33 @@ for tool in curl tar sha256sum uv parecord glib-compile-schemas gnome-shell; do
   command -v "$tool" >/dev/null || { echo "Missing: $tool" >&2; exit 1; }
 done
 
-# Ask once. Later runs keep the setting in config.toml.
+# Ask once. Later runs keep the settings in config.toml.
+if [ -z "$speech" ] && ! grep -qs '^speech *=' "$config"; then
+  speech=cohere-nano
+  if [ -t 0 ] && [ "$(uname -m)" = x86_64 ]; then
+    cat <<'EOF'
+What should turn your speech into text? Both are private and work offline.
+
+  1) Cohere Transcribe 2 Nano (recommended). Fast, even without a graphics card.
+     Knows 14 languages, one at a time. 0.5 GB download.
+  2) Whisper. Slower, but knows about 99 languages, can switch between them, and
+     can learn names you list. 1.6 GB download, plus 1.4 GB with an NVIDIA GPU.
+
+You can change this later.
+EOF
+    while read -rp "Choose 1 or 2 [1]: " answer; do
+      case "$answer" in
+        "" | 1) break ;;
+        2) speech=whisper; break ;;
+      esac
+    done
+    echo
+  fi
+fi
+if [ "$speech" = cohere-nano ] && [ "$(uname -m)" != x86_64 ]; then
+  echo "Cohere Transcribe 2 Nano needs an x86-64 processor here, so Voicely will use Whisper."
+  speech=whisper
+fi
 if [ -z "$polish" ] && [ ! -f "$config" ]; then
   polish=local
   if [ -t 0 ]; then
@@ -64,20 +98,7 @@ fi
 
 echo "Python packages"
 [ -x "$python" ] || uv venv -q --python 3.12 "$app/venv"
-if command -v nvidia-smi >/dev/null; then
-  uv pip install -q --python "$python" -r requirements.txt
-else
-  echo "No NVIDIA GPU found, so speech will run on the CPU"
-  grep -v '^nvidia-' requirements.txt | uv pip install -q --python "$python" -r -
-fi
-
-if [ ! -f "$app/models/large-v3-turbo/model.bin" ]; then
-  echo "Whisper model (1.6 GB)"
-  "$python" -c "
-import sys
-from huggingface_hub import snapshot_download
-snapshot_download(sys.argv[1], local_dir=sys.argv[2])" "$model" "$app/models/large-v3-turbo"
-fi
+grep -v '^nvidia-' requirements.txt | uv pip install -q --python "$python" -r -
 
 echo "Voicely"
 rm -rf "$app/app" "$extension"
@@ -110,11 +131,52 @@ Exec=/bin/false
 SystemdService=voicely.service
 EOF
 PYTHONPATH="$app/app" "$python" -c "from voicely.__main__ import ensure_config; ensure_config()"
-if [ -n "$polish" ]; then
-  if grep -q '^polish *=' "$config"; then
-    sed -i "s/^polish *=.*/polish = \"$polish\"/" "$config"
+for setting in speech polish; do
+  value="${!setting}"
+  if [ -z "$value" ]; then
+    continue
+  elif grep -q "^$setting *=" "$config"; then
+    sed -i "s/^$setting *=.*/$setting = \"$value\"/" "$config"
   else
-    sed -i "1i polish = \"$polish\"" "$config"
+    sed -i "1i $setting = \"$value\"" "$config"
+  fi
+done
+
+# Nano knows some languages, one at a time. Whisper is there for the rest.
+engine="$(PYTHONPATH="$app/app" "$python" -c "
+from voicely import config, nano
+c, _ = config.load()
+print(c.speech if nano.supports(c) else 'whisper')")"
+if [ "$engine" = whisper ]; then
+  if grep -q '^speech *= *"cohere-nano"' "$config"; then
+    echo "The languages in your settings need Whisper, so Voicely will use that."
+  fi
+  if command -v nvidia-smi >/dev/null; then
+    echo "NVIDIA libraries"
+    uv pip install -q --python "$python" -r requirements.txt
+  else
+    echo "No NVIDIA GPU found, so Whisper will run on the CPU"
+  fi
+  if [ ! -f "$app/models/large-v3-turbo/model.bin" ]; then
+    echo "Whisper model (1.6 GB)"
+    "$python" -c "
+import sys
+from huggingface_hub import snapshot_download
+snapshot_download(sys.argv[1], local_dir=sys.argv[2])" "$whisper_repo" "$app/models/large-v3-turbo"
+  fi
+else
+  nano="$app/models/cohere-transcribe-2-nano"
+  if [ ! -d "$nano" ]; then
+    echo "Cohere Transcribe 2 Nano (0.5 GB)"
+    rm -rf "$nano.new"
+    "$python" -c "
+import sys
+from huggingface_hub import snapshot_download
+snapshot_download(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3],
+                  allow_patterns=['*-Q8_0.gguf'])" \
+      "$nano_repo" "$nano_revision" "$nano.new"
+    (cd "$nano.new" && echo "$nano_sha256" | sha256sum --check --quiet)
+    mv "$nano.new" "$nano"
   fi
 fi
 
@@ -134,6 +196,9 @@ snapshot_download(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3],
     rm -rf "$s1"
     mv "$s1.new" "$s1"
   fi
+fi
+
+if [ "$engine" = cohere-nano ] || grep -q '^polish *= *"local"' "$config"; then
   if [ "$(cat "$app/llama.cpp/version" 2>/dev/null)" != "$llama_sha256" ]; then
     echo "llama.cpp (25 MB)"
     rm -rf "$app/llama.cpp" "$app/llama.new"

@@ -34,6 +34,8 @@ class Dictation:
         self.service.finish(self)
 
     async def begin(self):
+        # Say so now, not after the user has spoken.
+        self.service.speech.check(self.config)
         await self.recorder.start(self.config.microphone)
         # Get both engines ready while the user is still talking.
         self.setup = asyncio.create_task(self._prepare())
@@ -60,7 +62,7 @@ class Dictation:
             if len(pcm) < RATE * 2 * 0.3:
                 return "", "Too short"
             self.service.State("transcribing", "")
-            raw, language = await self.service.speech.transcribe(pcm, self.config)
+            raw, language, engine = await self.service.speech.transcribe(pcm, self.config)
             heard = time.monotonic()
             if not raw:
                 return "", "Didn't catch any words"
@@ -75,7 +77,7 @@ class Dictation:
             if not text:
                 return "", "Didn't catch any words"
             log.info("%.1fs of audio: speech %.2fs (%s), polish %.2fs",
-                     len(pcm) / RATE / 2, heard - began, self.service.speech.device,
+                     len(pcm) / RATE / 2, heard - began, engine,
                      time.monotonic() - heard)
             return text + (" " if self.config.trailing_space else ""), notice
         finally:
@@ -124,7 +126,7 @@ class Service(ServiceInterface):
         self._keep_loaded()
         try:
             await dictation.begin()
-        except RecorderError as e:
+        except (RecorderError, SpeechError) as e:
             self.current = None
             self.State("error", str(e))
             return False
@@ -151,7 +153,7 @@ class Service(ServiceInterface):
         backend, reason = await choose_backend(config)
         return json.dumps({
             "busy": bool(self.current),
-            "speech_model": self.speech.device or "not loaded",
+            "speech_model": self.speech.describe(config),
             "polish": backend or "off",
             "polish_off_because": reason,
             "model": config.model,

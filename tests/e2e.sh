@@ -2,10 +2,11 @@
 # Presses the real shortcut in an invisible GNOME session and checks what gets
 # typed. Your desktop, settings and microphone are not touched.
 # Needs an installed venv and model: set VOICELY_HOME if they are elsewhere.
+# Set SPEECH to cohere-nano or whisper to choose the speech model.
 #
 #   tests/e2e.sh speech.wav     (3 or more seconds of clear English speech)
 set -euo pipefail
-[ $# -eq 1 ] || { sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2; }
 wav="$(readlink -f "$1")"
 cd "$(dirname "$(readlink -f "$0")")/.."
 export REPO="$PWD" INSTALLED="${VOICELY_HOME:-$HOME/.local/share/voicely}"
@@ -27,8 +28,8 @@ mkdir -p "$WORK/config/voicely"
 # Clean up with the local model if it is installed; Claude is never called.
 polish=off
 [ ! -x "$INSTALLED/llama.cpp/llama-server" ] || polish=local
-echo "polish = \"$polish\"" > "$WORK/config/voicely/config.toml"
-echo "    cleanup: $polish"
+printf 'speech = "%s"\npolish = "%s"\n' "${SPEECH:-cohere-nano}" "$polish" > "$WORK/config/voicely/config.toml"
+echo "    speech: ${SPEECH:-cohere-nano}, cleanup: $polish"
 
 status=0
 timeout 110 dbus-run-session -- bash -c '

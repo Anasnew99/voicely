@@ -3,12 +3,13 @@
 1. [Check your system](#1-check-your-system)
 2. [Install](#2-install)
 3. [Choose your microphone](#3-choose-your-microphone)
-4. [Choose how text is cleaned up](#4-choose-how-text-is-cleaned-up)
-5. [Settings](#5-settings)
-6. [Change the shortcut](#6-change-the-shortcut)
-7. [Turn the microphone button off](#7-turn-the-microphone-button-off)
-8. [Fix problems](#8-fix-problems)
-9. [Update or uninstall](#9-update-or-uninstall)
+4. [Choose the speech model](#4-choose-the-speech-model)
+5. [Choose how text is cleaned up](#5-choose-how-text-is-cleaned-up)
+6. [Settings](#6-settings)
+7. [Change the shortcut](#7-change-the-shortcut)
+8. [Turn the microphone button off](#8-turn-the-microphone-button-off)
+9. [Fix problems](#9-fix-problems)
+10. [Update or uninstall](#10-update-or-uninstall)
 
 ## 1. Check your system
 
@@ -18,13 +19,13 @@ You need GNOME 48, 49 or 50 on Wayland:
 gnome-shell --version; echo $XDG_SESSION_TYPE
 ```
 
-If you have an NVIDIA GPU, check that its driver works. This should list your card:
+If you plan to use Whisper with an NVIDIA GPU, check that its driver works. This should list your card:
 
 ```bash
 nvidia-smi
 ```
 
-You don't need to install CUDA. Without an NVIDIA GPU, Voicely uses the CPU.
+You don't need to install CUDA. Without an NVIDIA GPU, everything runs on the CPU.
 
 ## 2. Install
 
@@ -50,9 +51,9 @@ git clone https://github.com/Anasnew99/voicely.git
 ./voicely/install.sh
 ```
 
-This downloads the 1.6 GB Whisper model and, if you have an NVIDIA GPU, about 1.4 GB of packages. It installs for your user only and doesn't need `sudo`.
+The installer asks two questions; press Enter for the recommended answers. It then downloads about 1 GB of models, or more if you choose Whisper. It installs for your user only and doesn't need `sudo`.
 
-**Log out and back in.** GNOME only finds new extensions at login. Then click into any text box, hold **Super+Z**, say a sentence and let go. The first dictation takes a few seconds longer while Whisper loads.
+**Log out and back in.** GNOME only finds new extensions at login. Then click into any text box, hold **Super+Z**, say a sentence and let go. With Whisper, the first dictation takes a few seconds longer while it loads.
 
 ## 3. Choose your microphone
 
@@ -70,13 +71,37 @@ To give Voicely its own microphone, list the names, then put one in the `microph
 pactl list short sources
 ```
 
-## 4. Choose how text is cleaned up
+## 4. Choose the speech model
+
+The installer asks this the first time. Both models are private and work offline.
+
+### Cohere Transcribe 2 Nano (recommended)
+
+It is fast, even without a graphics card. It knows 14 languages: Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese.
+
+It needs exactly one language in the `languages` setting, and it can't use `vocabulary`. To switch to it:
+
+```bash
+./voicely/install.sh --speech cohere-nano
+```
+
+### Whisper
+
+Choose this for any other language, such as Hindi, if you switch between languages, or if you need `vocabulary`. It is slower, and works best with an NVIDIA GPU.
+
+```bash
+./voicely/install.sh --speech whisper
+```
+
+If both are installed, the other one steps in when your choice fails or doesn't know your language. To see which one is in use, run `voicely status`.
+
+## 5. Choose how text is cleaned up
 
 The installer asks this the first time. You can change your mind at any time.
 
 ### On your computer (default)
 
-[S1-mini](https://huggingface.co/superwhisper/s1-mini) by Superwhisper cleans up the text on your processor. It is private, works offline and only knows English. If you dictate in another language, you get the text as Whisper heard it.
+[S1-mini](https://huggingface.co/superwhisper/s1-mini) by Superwhisper cleans up the text on your processor. It is private, works offline and only knows English. If you dictate in another language, you get the text as it was heard.
 
 It doesn't use the `vocabulary` and `style` settings, though Whisper still uses `vocabulary`.
 
@@ -103,7 +128,7 @@ Choose this for languages other than English. Your text is sent to Anthropic, bu
 voicely key
 ```
 
-4. Add your languages to `languages` with `voicely config`, for example `["en", "hi"]`.
+4. Set `languages` with `voicely config`, for example `["es"]`. For several, or for one that Nano doesn't know, [switch to Whisper](#whisper) too.
 
 ### With Claude Code
 
@@ -127,7 +152,7 @@ The "Polishing" line shows which one is in use:
 voicely status
 ```
 
-## 5. Settings
+## 6. Settings
 
 ```bash
 voicely config
@@ -137,17 +162,18 @@ This opens `~/.config/voicely/config.toml`. Changes apply to your next dictation
 
 | Setting | Default | What it does |
 |---|---|---|
-| `languages` | `["en"]` | Languages you speak, such as `["en", "hi"]`. With several, Voicely picks the closest match each time. `[]` allows any. |
-| `vocabulary` | `[]` | Names and terms to spell correctly |
+| `speech` | `"cohere-nano"` | `"cohere-nano"` or `"whisper"` |
+| `languages` | `["en"]` | Languages you speak, such as `["en", "hi"]`. With several, Whisper picks the closest match each time. `[]` allows any. |
+| `vocabulary` | `[]` | Names and terms to spell correctly. Used by Whisper and Claude. |
 | `microphone` | `""` | A name from `pactl list short sources`. Empty means the system default. |
-| `device` | `"auto"` | `"auto"`, `"gpu"` or `"cpu"` |
+| `device` | `"auto"` | Where Whisper runs: `"auto"`, `"gpu"` or `"cpu"` |
 | `idle_unload_minutes` | `10` | When to free the GPU and memory |
 | `polish` | `"local"` | `"local"`, `"api"`, `"claude-code"` or `"off"` |
 | `model` | `"claude-haiku-5-5"` | The Claude model, if you use Claude |
 | `style` | `""` | Extra instructions for Claude, such as `"Use British spelling."` |
 | `trailing_space` | `true` | Adds a space after the text |
 
-## 6. Change the shortcut
+## 7. Change the shortcut
 
 The shortcut must include Super, Ctrl, Alt or Shift for hold-to-talk to work. For example, to use Super+X:
 
@@ -155,7 +181,7 @@ The shortcut must include Super, Ctrl, Alt or Shift for hold-to-talk to work. Fo
 gsettings --schemadir ~/.local/share/gnome-shell/extensions/voicely@anasnew99.github.io/schemas set org.gnome.shell.extensions.voicely dictate "['<Super>x']"
 ```
 
-## 7. Turn the microphone button off
+## 8. Turn the microphone button off
 
 A small microphone button appears just above the cursor when you click into a text field. To hide it for good:
 
@@ -165,7 +191,7 @@ gsettings --schemadir ~/.local/share/gnome-shell/extensions/voicely@anasnew99.gi
 
 Use `true` to bring it back. Both take effect at once.
 
-## 8. Fix problems
+## 9. Fix problems
 
 | Problem | What to try |
 |---|---|
@@ -174,8 +200,9 @@ Use `true` to bring it back. Both take effect at once.
 | "No sound from the microphone" | The microphone is muted or the wrong one is selected. See [step 3](#3-choose-your-microphone). |
 | "Didn't catch any words" | Speak closer to the microphone and check its input level. |
 | "Typed without polish" | The message says why, such as a rejected key or no connection. If the local model is missing, run `./install.sh --polish local`. |
-| Always slow | Run `voicely status` just after dictating. If the speech model is on `cpu`, the GPU is full or its driver isn't working. |
-| Wrong words or language | Add names to `vocabulary`, and list only the languages you speak in `languages`. |
+| "Your languages need Whisper" | Run `./install.sh --speech whisper`, or list one language that Nano knows in `languages`. |
+| Always slow | Run `voicely status` just after dictating. If it says Whisper is on the CPU, the GPU is full or its driver isn't working. Cohere Transcribe 2 Nano is faster there. |
+| Wrong words or language | List only the languages you speak in `languages`. For names, switch to Whisper and add them to `vocabulary`. |
 | "Copied. Paste it with Ctrl+V" | No window had focus, so the text is on your clipboard. |
 
 For more detail, read the log:
@@ -184,7 +211,7 @@ For more detail, read the log:
 journalctl --user -u voicely -e
 ```
 
-## 9. Update or uninstall
+## 10. Update or uninstall
 
 To update, run these in the `voicely` folder, then log out and back in:
 
